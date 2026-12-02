@@ -1,0 +1,20 @@
+[package]
+name = "vpl-kernel"
+description = "Checked mathematical kernel for visibly pushdown learning"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+name = "kernel"
+
+[lints]
+workspace = true
+
+[dependencies]
+thiserror = "2"
+serde = { version = "1.0", features = ["derive"] }
+
+[[test]]
+name = "kernel"
+path = "src/lib_test.rs"

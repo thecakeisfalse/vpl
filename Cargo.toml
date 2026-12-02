@@ -1,5 +1,5 @@
 [workspace]
-members = ["vpl"]
+members = ["kernel", "engine", "vpl"]
 resolver = "3"
 
 [workspace.package]
@@ -8,7 +8,7 @@ edition = "2024"
 publish = false
 
 [workspace.lints.rust]
-unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
 missing_docs = "warn"
 
 [workspace.lints.clippy]
