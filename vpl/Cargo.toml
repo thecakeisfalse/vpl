@@ -1,0 +1,9 @@
+[package]
+name = "vpl"
+description = "Mathematical foundations for learning visibly pushdown languages"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

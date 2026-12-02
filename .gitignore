@@ -1,0 +1,31 @@
+# Ignore everything unless explicitly allowed below.
+*
+!*/
+
+# Source, package configuration, documentation and coursework sources.
+!*.rs
+!*.toml
+!*.md
+!*.typ
+!*.bib
+!Cargo.lock
+
+# Repository metadata and licensing.
+!.gitignore
+!.gitattributes
+!LICENSE
+!LICENSE.*
+!COPYING
+!COPYING.*
+
+# Local environment and generated trees stay ignored, including allowed suffixes.
+/devenv*
+target/
+.devenv/
+.direnv/
+.cache/
+.test-tmp/
+.research/
+
+# Research reports live in the original VPA archive.
+/docs/
