@@ -1,0 +1,47 @@
+#![forbid(unsafe_code)]
+//! Bounded learning from a membership function with inferred visibility roles.
+//!
+//! Models are checked against all paid observations; this is not an
+//! equivalence oracle. The default role solver uses native Z3 bindings.
+
+mod config;
+mod defaults;
+mod error;
+mod learner;
+mod result;
+mod run_error;
+mod session;
+mod solver;
+
+pub use config::{ConditionalPolicy, LearningConfig};
+pub use defaults::{learn, learn_indices};
+pub use error::{Error, Result};
+pub use inference::rank_certificates::Clause as RankCertificate;
+pub use learner::Learner;
+pub use run_error::{RunError, StopReason, Termination};
+pub use session::Stats as LearningStats;
+pub use session::bootstrap::SeedReport;
+
+pub use result::LearningResult;
+pub use solver::Metrics as SolverMetrics;
+
+pub use inference::{RoleBound, RoleGuard, RoleProblem, RoleSolver, SolveOutcome, SolverError};
+pub use search::{
+    CounterexampleSearch, DirectedSearch, EnumeratingExplorer, Error as SearchError,
+    ExplorationCorpus, ExplorationEvent, ExplorationFeedback, ExplorationSession, ExplorationStart,
+    ExplorationStats, Explorer, FunctionSearch, HybridExplorer, ModelSnapshot, ProbeKind, Proposal,
+    Publication, SearchSession, SearchStart, SearchStep, SearchView,
+};
+pub use solver::z3::Z3Solver;
+
+#[cfg(test)]
+#[path = "fixtures_test.rs"]
+mod fixtures;
+
+#[cfg(test)]
+#[path = "seed_test.rs"]
+mod seed_tests;
+
+#[cfg(test)]
+#[path = "serialization_test.rs"]
+mod serialization_tests;

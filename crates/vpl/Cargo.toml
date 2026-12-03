@@ -1,0 +1,23 @@
+[package]
+name = "vpl"
+description = "Inductive learning of visibly pushdown languages"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+tracing.workspace = true
+tracing-subscriber.workspace = true
+model = { package = "vpl-model", path = "../model" }
+anyhow = "1"
+learner = { package = "vpl-learner", path = "../learner" }
+kernel = { package = "vpl-kernel", path = "../kernel" }
+
+[[bin]]
+name = "vpl"
+path = "src/main.rs"
+test = false
+bench = false
