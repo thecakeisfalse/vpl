@@ -402,15 +402,14 @@ impl<'k, K: Kernel, F: FnMut(&[usize]) -> Result<bool, Error>> Table<'k, K, F> {
         }
 
         let mut rows = BTreeMap::new();
-        let mut cells = 0;
+        let mut cells = 0usize;
 
         for op in signature(&self.roles) {
             let size = op
-                .input_sorts()
-                .iter()
-                .fold(1usize, |n, &s| n.saturating_mul(dims[s]));
+                .table_rows(&dims)
+                .ok_or(Failure::Stopped(Limit::TableTensorLimit))?;
 
-            cells += size;
+            cells = cells.saturating_add(size);
 
             if cells > MAX_CELLS {
                 return Err(Failure::Stopped(Limit::TableTensorLimit).into());

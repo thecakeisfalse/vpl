@@ -521,7 +521,9 @@ async fn fit<'k, K: Kernel + 'k>(
         source.checkpoint().await?;
 
         if wm && !wm_op(op) {
-            let size = op.input_sorts().iter().map(|&s| dims[s]).product();
+            let size = op.table_rows(&dims).ok_or(Failure::Invariant {
+                operation: "operation table shape",
+            })?;
             rows.insert(op, vec![0; size]);
             continue;
         }

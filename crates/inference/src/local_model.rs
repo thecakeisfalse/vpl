@@ -793,9 +793,8 @@ impl Local {
 
         for &op in &ops {
             let size = op
-                .input_sorts()
-                .iter()
-                .fold(1usize, |n, &s| n.saturating_mul(dims[s]));
+                .table_rows(&dims)
+                .ok_or(Failure::Stopped(Limit::LocalHypTensorCellCap))?;
 
             cells = cells.saturating_add(size);
 

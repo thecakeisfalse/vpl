@@ -92,10 +92,9 @@ impl<'k, K: Kernel> Model<'k, K> {
                 .get(&op)
                 .ok_or_else(|| bad("missing operation table"))?;
 
-            let size = op.input_sorts().iter().try_fold(1usize, |size, &sort| {
-                size.checked_mul(data.dimensions[sort])
-                    .ok_or_else(|| bad("operation table size overflows"))
-            })?;
+            let size = op
+                .table_rows(&data.dimensions)
+                .ok_or_else(|| bad("operation table size overflows"))?;
 
             if table.len() != size {
                 return Err(bad("operation table has wrong shape"));

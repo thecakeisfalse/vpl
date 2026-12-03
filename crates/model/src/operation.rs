@@ -35,14 +35,41 @@ impl Op {
     }
 
     /// Input sorts in coefficient-table row order.
+    ///
+    /// # Panics
+    /// Module indices must fit the B_s/F_s layout in `usize`, as every operation
+    /// returned by [`signature`] does. Use [`Self::table_rows`] for fallible sizing.
     pub fn input_sorts(self) -> Vec<usize> {
-        match self {
+        self.checked_input_sorts()
+            .expect("canonical operation module indices fit the sort layout")
+    }
+
+    fn checked_input_sorts(self) -> Option<Vec<usize>> {
+        Some(match self {
             Self::E(_) | Self::Hole => vec![],
-            Self::I(s, _) | Self::U(s) => vec![2 * s],
+            Self::I(s, _) | Self::U(s) => vec![s.checked_mul(2)?],
             Self::D(_) => vec![0],
-            Self::P(s, c, _) => vec![2 * s, 2 * (c + 1)],
-            Self::K(s, c) => vec![2 * s, 2 * (c + 1) + 1],
+            Self::P(s, c, _) => vec![s.checked_mul(2)?, c.checked_add(1)?.checked_mul(2)?],
+            Self::K(s, c) => vec![
+                s.checked_mul(2)?,
+                c.checked_add(1)?.checked_mul(2)?.checked_add(1)?,
+            ],
+        })
+    }
+
+    /// Number of packed output rows required by the operand dimensions.
+    /// A constant has one row; a zero-dimensional operand produces no rows.
+    /// Returns `None` for a hole, a missing operand sort, or sort/size overflow.
+    pub fn table_rows(self, dimensions: &[usize]) -> Option<usize> {
+        if self == Self::Hole {
+            return None;
         }
+
+        self.checked_input_sorts()?
+            .into_iter()
+            .try_fold(1usize, |size, sort| {
+                size.checked_mul(*dimensions.get(sort)?)
+            })
     }
 
     /// Number of operands.
@@ -146,3 +173,7 @@ pub fn signature(roles: &[Role]) -> Vec<Op> {
 
     ops
 }
+
+#[cfg(test)]
+#[path = "operation_test.rs"]
+mod tests;
