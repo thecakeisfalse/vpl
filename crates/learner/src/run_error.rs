@@ -182,11 +182,8 @@ impl From<inference::Error> for RunError {
         use std::error::Error as _;
 
         if let Some(source) = error.source() {
-            if let Some(original) = source.downcast_ref::<Self>() {
-                return original.clone();
-            }
-            if let Some(original) = source.downcast_ref::<model::Error>() {
-                return Self::Model(original.clone());
+            if let Some(original) = Self::caller_failure(source) {
+                return original;
             }
             if let Some(original) = source.downcast_ref::<kernel::Error>() {
                 return Self::Kernel(original.clone());
@@ -210,13 +207,8 @@ impl From<search::Error> for RunError {
     fn from(error: search::Error) -> Self {
         use std::error::Error as _;
 
-        if let Some(source) = error.source() {
-            if let Some(original) = source.downcast_ref::<Self>() {
-                return original.clone();
-            }
-            if let Some(original) = source.downcast_ref::<model::Error>() {
-                return Self::Model(original.clone());
-            }
+        if let Some(original) = error.source().and_then(Self::caller_failure) {
+            return original;
         }
 
         Self::Search(error)
@@ -244,6 +236,18 @@ impl From<std::time::SystemTimeError> for RunError {
 }
 
 impl RunError {
+    // Only restore an immediate adapter source. Walking the source chain would
+    // flatten nested failures and could turn an optional-search error into a stop.
+    fn caller_failure(source: &(dyn std::error::Error + 'static)) -> Option<Self> {
+        if let Some(original) = source.downcast_ref::<Self>() {
+            return Some(original.clone());
+        }
+        source
+            .downcast_ref::<model::Error>()
+            .cloned()
+            .map(Self::Model)
+    }
+
     pub(crate) fn is_clock_failure(&self) -> bool {
         matches!(self, Self::ClockGuard { .. } | Self::ClockDrift { .. })
     }

@@ -25,6 +25,7 @@ use crate::session::{CONDITIONAL_BRANCH, GENERAL_BRANCH, Runtime, Shared, charge
 use crate::solver::{Metrics, RoleSolver};
 use ::kernel::{CountSpace, RoleScan, RoleStep};
 use inference::hypothesis::Hyp;
+use inference::rank_certificates::{Database, Transfer, TransferredBasis};
 use inference::tree::{Arena, Id, Op};
 use inference::{Basis, RankCertificate, TermDomain};
 use std::{
@@ -126,6 +127,40 @@ fn eligible_roles<'k, K: Kernel>(
             .all(|(_, word)| rt.kernel.balanced(word, roles));
 
     positives_allow && !bank.excludes(roles, ceiling, branch_domain(branch, rt.limits.conditional))
+}
+
+fn initialize_basis<'k, K: Kernel>(
+    runtime: &mut Runtime<'_, 'k, K>,
+    bank: &Database<'k, K>,
+    roles: &[Role],
+    domain: TermDomain,
+    seed: &[usize],
+    dimension_limit: usize,
+) -> Result<TransferredBasis, RunError> {
+    let encoded = runtime.arena.encode(seed, roles)?;
+    let begin = Instant::now();
+
+    let answer = if runtime.limits.transplant {
+        bank.initialize(
+            &mut runtime.arena,
+            Transfer {
+                roles,
+                domain,
+                seed,
+                dimension_limit,
+                word_limit: runtime.limits.word,
+                paid: &runtime.raw,
+            },
+        )
+    } else {
+        Ok(TransferredBasis {
+            basis: Basis::seed(roles.to_vec(), domain, encoded),
+            rows: 0,
+        })
+    };
+
+    runtime.stats.transfer_us += begin.elapsed().as_micros();
+    answer.map_err(RunError::from)
 }
 
 fn retained_slot<'k, K: Kernel>(
@@ -722,69 +757,17 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
                             break 'run;
                         }
 
-                        let encoded = rt
-                            .borrow_mut()
-                            .arena
-                            .encode(&seed, &theta)
-                            .map_err(RunError::from);
-
-                        let x = match encoded {
-                            Ok(x) => x,
-                            Err(e) => {
-                                if matches!(
-                                    e,
-                                    RunError::Stopped(StopReason::Inference(
-                                        InferenceLimit::HeightLimit | InferenceLimit::WordLimit
-                                    ))
-                                ) {
-                                    state.visited.insert(theta.clone());
-                                    rt.borrow_mut()
-                                        .stats
-                                        .admission_failures
-                                        .push((branch, theta, e));
-                                    continue;
-                                }
-
-                                fatal = e.is_invariant();
-                                stop = Some(e.into());
-                                break 'run;
-                            }
-                        };
-
                         let domain = branch_domain(branch, mode);
+                        let bases = initialize_basis(
+                            &mut rt.borrow_mut(),
+                            &bank,
+                            &theta,
+                            domain,
+                            &seed,
+                            state.d,
+                        );
 
-                        let bases = {
-                            let mut r = rt.borrow_mut();
-                            let begin = Instant::now();
-
-                            let answer = if r.limits.transplant {
-                                let Runtime {
-                                    arena, raw, limits, ..
-                                } = &mut *r;
-
-                                bank.initialize(
-                                    arena,
-                                    inference::rank_certificates::Transfer {
-                                        roles: &theta,
-                                        domain,
-                                        seed: &seed,
-                                        dimension_limit: state.d,
-                                        word_limit: limits.word,
-                                        paid: raw,
-                                    },
-                                )
-                            } else {
-                                Ok(inference::rank_certificates::TransferredBasis {
-                                    basis: Basis::seed(theta.clone(), domain, x),
-                                    rows: 0,
-                                })
-                            };
-
-                            r.stats.transfer_us += begin.elapsed().as_micros();
-                            answer.map_err(RunError::from)
-                        };
-
-                        let inference::rank_certificates::TransferredBasis {
+                        let TransferredBasis {
                             basis,
                             rows: reused,
                         } = match bases {
