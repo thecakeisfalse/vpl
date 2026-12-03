@@ -283,6 +283,30 @@ impl<'k, K: Kernel, F: FnMut(&[usize]) -> Result<bool, Error>> Table<'k, K, F> {
         Ok(row)
     }
 
+    fn admit_representative(
+        &mut self,
+        sort: usize,
+        word: Word,
+        representatives: &mut Vec<(Row, Word)>,
+        states: &mut usize,
+    ) -> Result<bool, Error> {
+        let row = self.row(sort, &word)?;
+
+        if !row.iter().any(|bit| *bit) || representatives.iter().any(|(old, _)| *old == row) {
+            return Ok(false);
+        }
+
+        *states += 1;
+
+        if *states > MAX_DIMENSION {
+            return Err(Failure::Stopped(Limit::TableRankLimit).into());
+        }
+
+        self.add_access(sort, word.clone())?;
+        representatives.push((row, word));
+        Ok(true)
+    }
+
     fn representatives(&mut self) -> Result<Vec<Vec<(Row, Word)>>, Error> {
         let mut reps = vec![vec![]; self.roles.len() + 1];
         let mut states = 1; // one-dimensional F_root in addition to all B_s.
@@ -309,54 +333,35 @@ impl<'k, K: Kernel, F: FnMut(&[usize]) -> Result<bool, Error>> Table<'k, K, F> {
         loop {
             let mut added = false;
 
+            // Use non-short-circuit accumulation: every canonical candidate is
+            // checked even when an earlier candidate already extended the basis.
             for s in self.modules.clone() {
                 for (_, parent) in reps[s].clone() {
                     for a in 0..self.roles.len() {
-                        if self.roles[a] == Role::Internal {
-                            let word = joined(&parent, &[a], &[]);
-                            let row = self.row(s, &word)?;
-
-                            if row.iter().any(|b| *b) && !reps[s].iter().any(|(r, _)| *r == row) {
-                                states += 1;
-
-                                if states > MAX_DIMENSION {
-                                    return Err(Failure::Stopped(Limit::TableRankLimit).into());
-                                }
-
-                                self.add_access(s, word.clone())?;
-                                reps[s].push((row, word));
-                                added = true;
-                            }
+                        if self.roles[a] != Role::Internal {
+                            continue;
                         }
+
+                        let word = joined(&parent, &[a], &[]);
+
+                        added |= self.admit_representative(s, word, &mut reps[s], &mut states)?;
                     }
 
                     for c in 0..self.roles.len() {
-                        if self.roles[c] == Role::Call {
-                            for (_, child) in reps[c + 1].clone() {
-                                for r in 0..self.roles.len() {
-                                    if self.roles[r] == Role::Return {
-                                        let word =
-                                            joined(&parent, &joined(&[c], &child, &[r]), &[]);
-                                        let row = self.row(s, &word)?;
+                        if self.roles[c] != Role::Call {
+                            continue;
+                        }
 
-                                        if row.iter().any(|b| *b)
-                                            && !reps[s].iter().any(|(r, _)| *r == row)
-                                        {
-                                            states += 1;
-
-                                            if states > MAX_DIMENSION {
-                                                return Err(Failure::Stopped(
-                                                    Limit::TableRankLimit,
-                                                )
-                                                .into());
-                                            }
-
-                                            self.add_access(s, word.clone())?;
-                                            reps[s].push((row, word));
-                                            added = true;
-                                        }
-                                    }
+                        for (_, child) in reps[c + 1].clone() {
+                            for r in 0..self.roles.len() {
+                                if self.roles[r] != Role::Return {
+                                    continue;
                                 }
+
+                                let word = joined(&parent, &joined(&[c], &child, &[r]), &[]);
+
+                                added |=
+                                    self.admit_representative(s, word, &mut reps[s], &mut states)?;
                             }
                         }
                     }
