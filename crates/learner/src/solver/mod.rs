@@ -1,8 +1,7 @@
 //! Native role solving and learner-owned call accounting.
 
+#[cfg(feature = "z3")]
 pub(crate) mod z3;
-
-pub(crate) use inference::{RoleProblem, RoleSolver, SolveOutcome, SolverError};
 
 /// Solver-adapter calls and elapsed time, measured by the learner.
 #[derive(Default, Debug)]

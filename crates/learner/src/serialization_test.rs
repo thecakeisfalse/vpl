@@ -1,5 +1,5 @@
 use crate::RunError;
-use crate::{ExplorationStats, LearningConfig, SeedReport, learn_indices};
+use crate::{ExplorationStats, LearningConfig, SeedReport};
 
 #[test]
 fn serialization_preserves_escaped_text_and_large_counters() {
@@ -34,7 +34,9 @@ fn reports_embed_objects_instead_of_json_strings() {
         ..Default::default()
     };
 
-    let result = learn_indices(1, |_| false, &[], &config).unwrap();
+    let result = crate::fixtures::learner()
+        .learn_indices(1, |_| false, &[], &config)
+        .unwrap();
     let parsed: serde_json::Value = serde_json::from_str(&result.seed_report_json()).unwrap();
 
     assert!(parsed["context_search"].is_object());

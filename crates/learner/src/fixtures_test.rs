@@ -37,6 +37,37 @@ impl Default for Limits {
     }
 }
 
+pub(crate) fn learner() -> crate::Learner<'static, kernel::ExactKernel> {
+    crate::Learner::new(
+        &kernel::ExactKernel,
+        crate::DirectedSearch,
+        role_solver(),
+        crate::EnumeratingExplorer,
+    )
+}
+
+#[cfg(feature = "z3")]
+pub(crate) fn role_solver() -> impl crate::RoleSolver {
+    crate::Z3Solver::default()
+}
+
+#[cfg(not(feature = "z3"))]
+pub(crate) fn role_solver() -> impl crate::RoleSolver {
+    struct UnknownSolver;
+
+    impl crate::RoleSolver for UnknownSolver {
+        fn solve(
+            &mut self,
+            problem: &crate::RoleProblem<'_>,
+        ) -> Result<crate::SolveOutcome, crate::SolverError> {
+            problem.validate()?;
+            Ok(crate::SolveOutcome::Unknown("fixture fallback".into()))
+        }
+    }
+
+    UnknownSolver
+}
+
 pub(crate) fn learn_recovery<'a>(
     alphabet: usize,
     oracle: impl FnMut(&[usize]) -> bool + 'a,
@@ -54,7 +85,7 @@ pub(crate) fn learn_recovery<'a>(
         oracle,
         crate::session::run::RunPorts {
             kernel: &kernel::ExactKernel,
-            role_solver: &mut crate::Z3Solver::default(),
+            role_solver: &mut role_solver(),
             strategy: Box::new(crate::DirectedSearch),
             explorer: None,
             bootstrap: Box::new(crate::EnumeratingExplorer),

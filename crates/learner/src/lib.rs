@@ -2,9 +2,11 @@
 //! Bounded learning from a membership function with inferred visibility roles.
 //!
 //! Models are checked against all paid observations; this is not an
-//! equivalence oracle. The default role solver uses native Z3 bindings.
+//! equivalence oracle. The default `z3` feature provides native Z3 bindings and
+//! convenience entry points. Disable default features to inject only your own ports.
 
 mod config;
+#[cfg(feature = "z3")]
 mod defaults;
 mod error;
 mod learner;
@@ -14,6 +16,7 @@ mod session;
 mod solver;
 
 pub use config::{ConditionalPolicy, LearningConfig};
+#[cfg(feature = "z3")]
 pub use defaults::{learn, learn_indices};
 pub use error::{Error, Result};
 pub use inference::Limit as InferenceLimit;
@@ -33,6 +36,7 @@ pub use search::{
     ExplorationStats, Explorer, FunctionSearch, HybridExplorer, ModelSnapshot, ProbeKind, Proposal,
     Publication, SearchSession, SearchStart, SearchStep, SearchView,
 };
+#[cfg(feature = "z3")]
 pub use solver::z3::Z3Solver;
 
 #[cfg(test)]

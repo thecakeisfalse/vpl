@@ -11,13 +11,17 @@ name = "learner"
 [lints]
 workspace = true
 
+[features]
+default = ["z3"]
+z3 = ["dep:z3"]
+
 [dependencies]
 inference = { package = "vpl-inference", path = "../inference" }
 search = { package = "vpl-search", path = "../search" }
 tracing.workspace = true
 model = { package = "vpl-model", path = "../model" }
 thiserror = "2"
-z3 = { version = "=0.21.1", default-features = false }
+z3 = { version = "=0.21.1", default-features = false, optional = true }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["arbitrary_precision"] }
 kernel = { package = "vpl-kernel", path = "../kernel" }
@@ -28,11 +32,18 @@ tracing-subscriber.workspace = true
 [[test]]
 name = "errors"
 path = "src/error_test.rs"
+required-features = ["z3"]
 
 [[test]]
 name = "learner"
 path = "src/lib_test.rs"
+required-features = ["z3"]
 
 [[test]]
 name = "regression"
 path = "src/regression_test.rs"
+required-features = ["z3"]
+
+[[test]]
+name = "core"
+path = "src/core_test.rs"

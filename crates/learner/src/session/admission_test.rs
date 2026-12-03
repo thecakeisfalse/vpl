@@ -28,7 +28,7 @@ mod recovery_tests {
                     &bank,
                     1,
                     Some(&visited),
-                    &mut crate::Z3Solver::default(),
+                    &mut crate::fixtures::role_solver(),
                     &mut Metrics::default(),
                 )
                 .unwrap()

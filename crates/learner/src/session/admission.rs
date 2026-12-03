@@ -2,9 +2,10 @@
 
 use crate::run_error::Result;
 use crate::run_error::RunError;
-use crate::solver::{Metrics, RoleProblem, RoleSolver, SolveOutcome};
+use crate::solver::Metrics;
 use inference::TermDomain;
 use inference::rank_certificates::Database;
+use inference::{RoleProblem, RoleSolver, SolveOutcome};
 use kernel::{Kernel, Role};
 use std::{collections::BTreeSet, time::Instant};
 

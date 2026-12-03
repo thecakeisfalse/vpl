@@ -1,10 +1,10 @@
 //! Native Z3 adapter. All Z3-specific types and parameters stay in this module.
 
-use crate::solver::{RoleProblem, RoleSolver, SolveOutcome, SolverError};
 use ::z3::{
     Params, SatResult, Solver,
     ast::{Bool, Int},
 };
+use inference::{RoleProblem, RoleSolver, SolveOutcome, SolverError};
 use kernel::Role;
 use std::{str::FromStr, time::Duration};
 

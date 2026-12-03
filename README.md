@@ -17,7 +17,9 @@ Call/Return/Internal; токенизация исходного текста н�
   контекстов. Зависит от model и kernel; learner и Z3 не нужны.
 - `crates/learner/` — обучение, optional seeds, восстановление,
   решение ограничений ролей и учёт ресурсов. Зависит от inference, search, model и kernel.
-  Z3 остаётся внутренним модулем, реализующим `RoleSolver`.
+  Z3 остаётся внутренним модулем, реализующим `RoleSolver`, и включён по умолчанию
+  feature `z3`. Сборка `--no-default-features` не зависит от Z3;
+  caller собирает `Learner::new` со своим solver и остальными портами.
 - `crates/vpl/` — сборка learner и пример языка сбалансированных скобок с внутренним `x`.
 
 `model::ModelOperation` задаёт сорта операндов и проверяемый размер таблицы
@@ -56,6 +58,18 @@ Z3 5.1.0: bindings скачивают официальный готовый ар
 статически. Системная установка Z3 на runner не требуется. Этот режим включает
 optional build-зависимости z3-sys (`reqwest` и `zip`) для загрузки архива;
 обычные команды выше продолжают использовать локальную библиотеку.
+
+Независимая от native solver сборка и проверка публичных портов:
+
+```sh
+cargo test -p vpl-learner --no-default-features
+cargo clippy -p vpl-learner --no-default-features --all-targets -- -D warnings
+```
+
+В этом режиме доступны `Learner::new` и общие контракты. `Z3Solver`,
+`Learner::default`, `learn` и `learn_indices` подключает feature `z3`.
+Тест `core` использует собственный конечный solver и отдельно проверяет
+fallback после `Unknown`; ни готовые роли, ни native solver ему не нужны.
 
 В crate `learner` два содержательных каталога глубиной в один уровень:
 

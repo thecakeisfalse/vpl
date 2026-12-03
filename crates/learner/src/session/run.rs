@@ -22,8 +22,9 @@ use crate::session::search_control::{ExplorationController, SearchController};
 use crate::session::worker::recovery_worker;
 use crate::session::{CONDITIONAL_BRANCH, GENERAL_BRANCH, Runtime, Shared, charge};
 
-use crate::solver::{Metrics, RoleSolver};
+use crate::solver::Metrics;
 use ::kernel::{CountSpace, RoleScan, RoleStep};
+use inference::RoleSolver;
 use inference::hypothesis::Hyp;
 use inference::rank_certificates::{Database, Transfer, TransferredBasis};
 use inference::tree::{Arena, Id, Op};

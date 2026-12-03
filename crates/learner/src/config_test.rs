@@ -1,6 +1,6 @@
 use super::*;
 use crate::ConditionalPolicy;
-use crate::{fixtures::tiny_config, learn_indices};
+use crate::fixtures::tiny_config;
 
 #[test]
 fn recovery_defaults_and_derived_caps() {
@@ -29,7 +29,7 @@ fn invalid_config_never_calls_oracle() {
     };
 
     assert!(matches!(
-        learn_indices(
+        crate::fixtures::learner().learn_indices(
             2,
             |_| {
                 calls += 1;

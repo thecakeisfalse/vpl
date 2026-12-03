@@ -458,59 +458,6 @@ fn failed_optional_search_does_not_discard_a_working_model() {
 }
 
 #[test]
-fn a_replaced_solver_runs_the_full_engine_without_calling_native_z3() {
-    struct UnknownSolver(std::rc::Rc<std::cell::Cell<usize>>);
-
-    impl learner::RoleSolver for UnknownSolver {
-        fn solve(
-            &mut self,
-            problem: &learner::RoleProblem<'_>,
-        ) -> Result<learner::SolveOutcome, learner::SolverError> {
-            problem.validate()?;
-            self.0.set(self.0.get() + 1);
-            Ok(learner::SolveOutcome::Unknown("test budget".into()))
-        }
-    }
-
-    let calls = std::rc::Rc::new(std::cell::Cell::new(0));
-
-    let learner = learner::Learner::new(
-        &kernel::ExactKernel,
-        learner::FunctionSearch::new(|_: &learner::SearchStart<'_>| Ok(Vec::new())),
-        UnknownSolver(calls.clone()),
-        learner::EnumeratingExplorer,
-    );
-
-    let config = LearningConfig {
-        conditional: ConditionalPolicy::Disabled,
-        mq: 128,
-        ..injected_config()
-    };
-
-    let result = learner
-        .learn_indices(1, |word| word.len().is_multiple_of(2), &[], &config)
-        .unwrap();
-
-    assert!(calls.get() > 0);
-    assert_eq!(result.solver_metrics().calls, calls.get());
-
-    let model = result
-        .model()
-        .expect("fallback must keep ordinary learning usable");
-
-    for length in 0usize..=16 {
-        assert_eq!(
-            model.accepts_indices(&vec![0; length]).unwrap(),
-            length.is_multiple_of(2)
-        );
-    }
-
-    for (word, &label) in result.transcript() {
-        assert_eq!(model.accepts_indices(word).unwrap(), label);
-    }
-}
-
-#[test]
 fn hybrid_runs_through_the_public_use_case_and_shares_the_paid_journal() {
     let mut calls = 0;
     let mut queried = std::collections::BTreeSet::new();

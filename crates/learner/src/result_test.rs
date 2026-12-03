@@ -1,5 +1,5 @@
 use super::*;
-use crate::{LearningConfig, fixtures::tiny_config, learn_indices};
+use crate::{LearningConfig, fixtures::tiny_config};
 use inference::hypothesis::Hyp;
 
 #[test]
@@ -8,7 +8,9 @@ fn optional_acquisition_reports_require_no_explicit_cleanup() {
         adaptive_acq: true,
         ..tiny_config()
     };
-    let result = learn_indices(2, |_| false, &[], &config).unwrap();
+    let result = crate::fixtures::learner()
+        .learn_indices(2, |_| false, &[], &config)
+        .unwrap();
     let report = result
         .acquisition_report()
         .unwrap()
