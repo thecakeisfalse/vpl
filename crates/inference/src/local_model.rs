@@ -18,6 +18,7 @@ const PROBES_PER_ROUND: usize = 8;
 const MUTATION_PROBES: usize = 4;
 const MUTATION_SEED_STRIDE: usize = 17;
 const WALK_SEED_STRIDE: usize = 71;
+const WALK_SEED_MULTIPLIER: u64 = 0x9e37_79b9_7f4a_7c15;
 const ANCHOR_SOURCE_LIMIT: usize = 128;
 const PRIORITY_WORK_FACTOR: usize = 4;
 const ANCHOR_COVERAGE_TARGET: usize = 3;
@@ -842,7 +843,7 @@ impl Local {
         let mut stack = Vec::new();
         let mut random = (serial as u64)
             .wrapping_add(1)
-            .wrapping_mul(0x9e3779b97f4a7c15);
+            .wrapping_mul(WALK_SEED_MULTIPLIER);
         let target = MIN_WALK_LENGTH + serial % WALK_LENGTH_VARIANTS;
 
         for step in 0..WALK_STEPS {

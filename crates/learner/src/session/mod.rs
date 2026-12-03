@@ -30,6 +30,8 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
+const MAX_CLOCK_DRIFT: Duration = Duration::from_secs(1);
+
 pub(super) const GENERAL_BRANCH: usize = 0;
 pub(super) const CONDITIONAL_BRANCH: usize = 1;
 
@@ -167,7 +169,7 @@ impl<'o, 'k, K: Kernel> Runtime<'o, 'k, K> {
         let elapsed = self.start.elapsed();
         let civil = self.civil.elapsed()?;
 
-        if civil.abs_diff(elapsed) > Duration::from_secs(1) {
+        if civil.abs_diff(elapsed) > MAX_CLOCK_DRIFT {
             return Err(RunError::ClockDrift {
                 monotonic: elapsed,
                 civil,

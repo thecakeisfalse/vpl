@@ -11,6 +11,10 @@ use kernel::{Kernel, Role};
 
 use std::collections::{BTreeMap, BTreeSet};
 
+const SIGNATURE_ROW_OFFSET: u64 = 0x9e37_79b9_7f4a_7c15;
+const MIX_MULTIPLIER_FIRST: u64 = 0xbf58_476d_1ce4_e5b9;
+const MIX_MULTIPLIER_SECOND: u64 = 0x94d0_49bb_1331_11eb;
+
 const PREFIX_WORD_LIMIT: usize = 1024;
 const PREFIX_SYMBOL_LIMIT: usize = 4096;
 const PREFIX_SAMPLE_LIMIT: usize = 32;
@@ -91,7 +95,7 @@ pub fn propose_with_kernel(
 
     for (row, word) in positives.iter().enumerate() {
         let weight = mix((row as u64).wrapping_add(1));
-        let weight2 = mix((row as u64).wrapping_add(0x9e3779b97f4a7c15));
+        let weight2 = mix((row as u64).wrapping_add(SIGNATURE_ROW_OFFSET));
 
         for &a in word {
             if frequency[a] == 0 {
@@ -366,8 +370,8 @@ pub fn propose_with_kernel(
 }
 
 fn mix(mut value: u64) -> u64 {
-    value = (value ^ (value >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
-    value = (value ^ (value >> 27)).wrapping_mul(0x94d049bb133111eb);
+    value = (value ^ (value >> 30)).wrapping_mul(MIX_MULTIPLIER_FIRST);
+    value = (value ^ (value >> 27)).wrapping_mul(MIX_MULTIPLIER_SECOND);
     value ^ (value >> 31)
 }
 

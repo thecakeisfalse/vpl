@@ -9,6 +9,11 @@ use kernel::{Kernel, PACKED_BITS};
 use model::Model;
 use std::collections::{BTreeMap, BTreeSet};
 
+const FINGERPRINT_FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+const FINGERPRINT_FNV_PRIME: u64 = 0x0100_0000_01b3;
+const FINGERPRINT_SECOND_SEED: u64 = 0x9e37_79b9_7f4a_7c15;
+const FINGERPRINT_SECOND_MULTIPLIER: u64 = 0xbf58_476d_1ce4_e5b9;
+
 const PLANNER_ALPHABET_LIMIT: usize = 128;
 const COUNTEREXAMPLE_LIMIT: usize = 8192;
 const PRODUCTION_LIMIT: usize = 8192;
@@ -1024,15 +1029,15 @@ fn diagonal_pair(index: usize) -> (usize, usize) {
 }
 
 fn fingerprint(word: &[usize]) -> (u64, u64) {
-    let mut a = 0xcbf29ce484222325u64;
-    let mut b = 0x9e3779b97f4a7c15u64;
+    let mut a = FINGERPRINT_FNV_OFFSET;
+    let mut b = FINGERPRINT_SECOND_SEED;
 
     for &x in word {
-        a = (a ^ (x as u64 + 1)).wrapping_mul(0x100000001b3);
+        a = (a ^ (x as u64 + 1)).wrapping_mul(FINGERPRINT_FNV_PRIME);
         b = b
             .rotate_left(11)
             .wrapping_add(x as u64)
-            .wrapping_mul(0xbf58476d1ce4e5b9);
+            .wrapping_mul(FINGERPRINT_SECOND_MULTIPLIER);
     }
 
     (

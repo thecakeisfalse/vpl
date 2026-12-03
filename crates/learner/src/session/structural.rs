@@ -11,6 +11,8 @@ use std::{
     time::Duration,
 };
 
+const CHALLENGE_SEED: u64 = 0x08e3_3d91_039d;
+
 const AUDIT_CHECK_INTERVAL: usize = 256;
 const CHALLENGE_WORD_LIMIT: usize = 64;
 const CHALLENGE_SOURCE_LIMIT: usize = 96;
@@ -169,7 +171,7 @@ fn challenge<'k, K: Kernel>(
         }
     }
 
-    let mut cursor = 0x08e3_3d91_039d_u64;
+    let mut cursor = CHALLENGE_SEED;
 
     let mut draw = |n: usize| {
         cursor ^= cursor << 13;
