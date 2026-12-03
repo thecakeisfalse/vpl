@@ -848,8 +848,8 @@ impl Local {
         for step in 0..WALK_STEPS {
             let mut next = Vec::new();
 
-            for a in 0..self.alphabet {
-                if self.delta[last][a].is_none() {
+            for (a, transition) in self.delta[last].iter().enumerate().take(self.alphabet) {
+                if transition.is_none() {
                     continue;
                 }
 
