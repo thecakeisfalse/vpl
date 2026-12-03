@@ -1,4 +1,5 @@
 use super::*;
+use inference::Limit as InferenceLimit;
 use kernel::{ExactKernel, Role};
 use std::{cell::Cell, task::Waker};
 
@@ -88,7 +89,11 @@ fn a_local_stop_preserves_publication_but_rank_exclusion_withdraws_it() {
     workers
         .start(&mut portfolio, 0, Box::pin(std::future::pending()))
         .unwrap();
-    workers.stop(&mut portfolio, 0, StopReason::HeightLimit.into());
+    workers.stop(
+        &mut portfolio,
+        0,
+        StopReason::Inference(InferenceLimit::HeightLimit).into(),
+    );
 
     assert_eq!(workers.running(), 0);
     assert!(portfolio[0].published.is_some());
@@ -117,7 +122,7 @@ fn completed_work_is_removed_before_another_poll() {
             0,
             Box::pin(async move {
                 count.set(count.get() + 1);
-                Err(StopReason::HeightLimit.into())
+                Err(StopReason::Inference(InferenceLimit::HeightLimit).into())
             }),
         )
         .unwrap();

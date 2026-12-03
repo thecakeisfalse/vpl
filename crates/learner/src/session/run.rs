@@ -2,6 +2,7 @@
 
 use crate::ConditionalPolicy;
 use crate::run_error::{RunError, StopReason, Termination};
+use inference::Limit as InferenceLimit;
 use kernel::{Kernel, MAX_DIMENSION, Role};
 
 use crate::config::Limits;
@@ -40,7 +41,7 @@ const REFIT_QUANTUM: usize = 64;
 fn count_error(error: ::kernel::Error) -> RunError {
     match error {
         ::kernel::Error::AlphabetLimit { .. } | ::kernel::Error::ArithmeticLimit => {
-            RunError::Stopped(StopReason::KernelLimit { source: error })
+            InferenceLimit::KernelLimit { source: error }.into()
         }
         other => RunError::Kernel(other),
     }
@@ -285,7 +286,7 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
 
     if alphabet == 0 && positive.is_some() {
         if rt.borrow().limits.rank < 2 {
-            stop = Some(StopReason::RankLimit.into());
+            stop = Some(InferenceLimit::RankLimit.into());
         } else {
             let h = Hyp::new(
                 rt.borrow().kernel,
@@ -359,7 +360,7 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
             // height cap even when a different role encoding fits. Record the
             // unavailable optimization and let ordinary admission continue;
             // no seed bound is asserted without its checked certificate.
-            Err(RunError::Stopped(StopReason::HeightLimit)) => {
+            Err(RunError::Stopped(StopReason::Inference(InferenceLimit::HeightLimit))) => {
                 rt.borrow_mut().stats.seed_height_failures += 1
             }
             Err(e) => {
@@ -533,9 +534,11 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
                         Err(e) => {
                             if !matches!(
                                 e,
-                                RunError::Stopped(StopReason::KernelLimit {
-                                    source: ::kernel::Error::ArithmeticLimit
-                                })
+                                RunError::Stopped(StopReason::Inference(
+                                    InferenceLimit::KernelLimit {
+                                        source: ::kernel::Error::ArithmeticLimit
+                                    }
+                                ))
                             ) {
                                 fatal = true;
                                 stop = Some(e.into());
@@ -656,9 +659,11 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
                         Err(e) => {
                             if !matches!(
                                 e,
-                                RunError::Stopped(StopReason::KernelLimit {
-                                    source: ::kernel::Error::ArithmeticLimit
-                                })
+                                RunError::Stopped(StopReason::Inference(
+                                    InferenceLimit::KernelLimit {
+                                        source: ::kernel::Error::ArithmeticLimit
+                                    }
+                                ))
                             ) {
                                 fatal = true;
                                 stop = Some(e.into());
@@ -725,8 +730,9 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
                             Err(e) => {
                                 if matches!(
                                     e,
-                                    RunError::Stopped(StopReason::HeightLimit)
-                                        | RunError::Stopped(StopReason::WordLimit)
+                                    RunError::Stopped(StopReason::Inference(
+                                        InferenceLimit::HeightLimit | InferenceLimit::WordLimit
+                                    ))
                                 ) {
                                     state.visited.insert(theta.clone());
                                     rt.borrow_mut()
@@ -783,8 +789,9 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
                             Err(e) => {
                                 if matches!(
                                     e,
-                                    RunError::Stopped(StopReason::HeightLimit)
-                                        | RunError::Stopped(StopReason::WordLimit)
+                                    RunError::Stopped(StopReason::Inference(
+                                        InferenceLimit::HeightLimit | InferenceLimit::WordLimit
+                                    ))
                                 ) {
                                     state.visited.insert(theta.clone());
                                     rt.borrow_mut()
@@ -1009,9 +1016,11 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
                         Err(e) => {
                             if !matches!(
                                 e,
-                                RunError::Stopped(StopReason::KernelLimit {
-                                    source: ::kernel::Error::ArithmeticLimit
-                                })
+                                RunError::Stopped(StopReason::Inference(
+                                    InferenceLimit::KernelLimit {
+                                        source: ::kernel::Error::ArithmeticLimit
+                                    }
+                                ))
                             ) {
                                 fatal = true;
                                 stop = Some(e.into());

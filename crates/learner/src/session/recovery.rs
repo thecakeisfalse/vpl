@@ -5,6 +5,7 @@ use crate::{
     session::search_control::SearchController,
     session::{Shared, charge},
 };
+use inference::Limit as InferenceLimit;
 use kernel::Kernel;
 
 use crate::run_error::Result;
@@ -134,10 +135,14 @@ impl Recovery {
             Err(e)
                 if matches!(
                     e,
-                    RunError::Stopped(StopReason::StructuralSlice)
-                        | RunError::Stopped(StopReason::WordLimit)
-                        | RunError::Stopped(StopReason::HeightLimit)
-                        | RunError::Stopped(StopReason::RankLimit)
+                    RunError::Stopped(
+                        StopReason::StructuralSlice
+                            | StopReason::Inference(
+                                InferenceLimit::WordLimit
+                                    | InferenceLimit::HeightLimit
+                                    | InferenceLimit::RankLimit
+                            )
+                    )
                 ) =>
             {
                 self.reason = e.to_string();

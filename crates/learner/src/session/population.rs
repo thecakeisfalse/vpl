@@ -2,6 +2,7 @@
 
 use crate::run_error::Result;
 use crate::run_error::{RunError, StopReason, Termination};
+use inference::Limit as InferenceLimit;
 use inference::hypothesis::Hyp;
 use inference::{Basis, RankCertificate};
 use kernel::Kernel;
@@ -104,7 +105,7 @@ impl<'k, K: Kernel> Portfolio<'k, K> {
         let slot = &mut self.slots[id];
 
         if slot.disabled {
-            return Err(StopReason::ConditionalIneligible.into());
+            return Err(InferenceLimit::ConditionalIneligible.into());
         }
 
         slot.revision += 1;
@@ -149,7 +150,7 @@ impl<'k, K: Kernel> Portfolio<'k, K> {
                 && !kernel.balanced(word, slot.basis.roles())
             {
                 slot.disabled = true;
-                slot.stop = Some(StopReason::ConditionalIneligible.into());
+                slot.stop = Some(InferenceLimit::ConditionalIneligible.into());
                 slot.refutation = None;
                 effects.disabled += 1;
 

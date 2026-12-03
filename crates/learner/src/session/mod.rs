@@ -1,6 +1,7 @@
 //! Paid observations, budgets and atomic publication invalidation for one run.
 
 use crate::run_error::Result;
+use inference::Limit as InferenceLimit;
 pub(crate) mod acquisition;
 pub(crate) mod admission;
 pub(crate) mod bootstrap;
@@ -191,7 +192,7 @@ impl<'o, 'k, K: Kernel> Runtime<'o, 'k, K> {
         }
 
         if w.len() > self.limits.word {
-            return Err(RunError::Stopped(StopReason::WordLimit));
+            return Err(InferenceLimit::WordLimit.into());
         }
 
         if self.stats.mq >= self.limits.mq {

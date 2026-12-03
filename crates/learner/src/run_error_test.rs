@@ -1,4 +1,5 @@
 use super::*;
+use inference::Limit as InferenceLimit;
 use std::error::Error as _;
 
 #[test]
@@ -8,7 +9,7 @@ fn limits_have_explicit_global_and_worker_scopes() {
         StopReason::SymbolLimit,
         StopReason::PollLimit,
         StopReason::Deadline,
-        StopReason::ArenaLimit,
+        StopReason::Inference(InferenceLimit::ArenaLimit),
     ] {
         let error = RunError::Stopped(reason);
 
@@ -17,9 +18,9 @@ fn limits_have_explicit_global_and_worker_scopes() {
         assert!(matches!(Termination::from(error), Termination::Stopped(_)));
     }
 
-    let error = RunError::Stopped(StopReason::KernelLimit {
+    let error = RunError::Stopped(StopReason::Inference(InferenceLimit::KernelLimit {
         source: kernel::Error::DimensionLimit { actual: 64 },
-    });
+    }));
 
     assert!(error.is_worker_stop());
     assert!(!error.is_global_stop());
@@ -63,7 +64,7 @@ fn discovery_callback_failures_retain_run_stops_and_concrete_causes() {
         StopReason::MqLimit,
         StopReason::SymbolLimit,
         StopReason::PollLimit,
-        StopReason::ArenaLimit,
+        StopReason::Inference(InferenceLimit::ArenaLimit),
     ] {
         let expected = reason.to_string();
         let mut calls = 0;
@@ -92,10 +93,10 @@ fn discovery_callback_failures_retain_run_stops_and_concrete_causes() {
 #[test]
 fn inference_callback_limits_are_not_consumed_as_local_fitter_bounds() {
     for original in [
-        RunError::Stopped(StopReason::TableQueryLimit),
+        RunError::Stopped(StopReason::Inference(InferenceLimit::TableQueryLimit)),
         RunError::Stopped(StopReason::Deadline),
-        RunError::Stopped(StopReason::HeightLimit),
-        RunError::Stopped(StopReason::ArenaLimit),
+        RunError::Stopped(StopReason::Inference(InferenceLimit::HeightLimit)),
+        RunError::Stopped(StopReason::Inference(InferenceLimit::ArenaLimit)),
         RunError::ClockDrift {
             monotonic: std::time::Duration::from_secs(1),
             civil: std::time::Duration::from_secs(2),
@@ -157,4 +158,72 @@ fn a_rejected_rank_witness_remains_an_invariant_across_the_inference_boundary() 
     assert!(!error.is_global_stop());
     assert!(!error.is_worker_stop());
     assert!(matches!(Termination::from(error), Termination::Failed(_)));
+}
+
+#[test]
+fn every_owned_inference_limit_preserves_its_normal_stop_scope_and_cause() {
+    let cases = [
+        (InferenceLimit::ArenaLimit, true, false),
+        (InferenceLimit::ConditionalIneligible, false, true),
+        (InferenceLimit::HeightLimit, false, true),
+        (
+            InferenceLimit::KernelLimit {
+                source: kernel::Error::DimensionLimit { actual: 64 },
+            },
+            false,
+            true,
+        ),
+        (
+            InferenceLimit::KernelLimit {
+                source: kernel::Error::ArithmeticLimit,
+            },
+            false,
+            false,
+        ),
+        (
+            InferenceLimit::KernelLimit {
+                source: kernel::Error::AlphabetLimit { actual: 65 },
+            },
+            false,
+            false,
+        ),
+        (InferenceLimit::LocalHypTensorCellCap, false, false),
+        (InferenceLimit::LocalReachabilityWorkCap, false, false),
+        (InferenceLimit::RankLimit, false, true),
+        (InferenceLimit::SlpLevelLimit, false, true),
+        (InferenceLimit::SlpSizeOverflow, false, true),
+        (InferenceLimit::TableAccessLimit, false, false),
+        (InferenceLimit::TableContextLimit, false, false),
+        (InferenceLimit::TableNoPaidPositive, false, false),
+        (InferenceLimit::TableQueryLimit, false, false),
+        (InferenceLimit::TableRankLimit, false, false),
+        (InferenceLimit::TableRolesRefutedByPositive, false, false),
+        (InferenceLimit::TableRoundLimit, false, false),
+        (InferenceLimit::TableTensorLimit, false, false),
+        (InferenceLimit::TableWordLimit, false, false),
+        (InferenceLimit::TableWorkLimit, false, false),
+        (InferenceLimit::WordLimit, false, true),
+    ];
+
+    for (limit, global, worker) in cases {
+        let expected = limit.to_string();
+        let stopped = StopReason::from(limit.clone());
+
+        assert!(stopped.source().unwrap().is::<InferenceLimit>());
+
+        let converted = RunError::from(inference::Error::from(limit));
+        let callback = RunError::from(inference::Error::from(converted.clone()));
+
+        for error in [converted, callback] {
+            assert_eq!(error.to_string(), expected);
+            assert_eq!(error.is_global_stop(), global, "{expected}");
+            assert_eq!(error.is_worker_stop(), worker, "{expected}");
+            assert!(!error.is_invariant());
+            assert!(!error.is_clock_failure());
+            assert!(matches!(
+                Termination::from(error),
+                Termination::Stopped(StopReason::Inference(_))
+            ));
+        }
+    }
 }

@@ -1,9 +1,10 @@
 //! Schedule fixed-role inference, publications and counterexample delivery.
 
 use crate::run_error::Result;
-use crate::run_error::{RunError, StopReason};
+use crate::run_error::RunError;
 use crate::session::scheduling::recovery_slot_ceiling;
 use crate::session::{Shared, mq, tick};
+use inference::Limit as InferenceLimit;
 use inference::hypothesis::Hyp;
 use inference::tree::{Arena, Id};
 use inference::{EnumerationStep, FitEvent, FitLimits, RankCertificate, RefinementKind};
@@ -94,7 +95,7 @@ pub(crate) async fn recovery_worker<'k, K: Kernel>(
 
     loop {
         if rt.borrow().slots[id].disabled {
-            return Err(RunError::Stopped(StopReason::ConditionalIneligible));
+            return Err(InferenceLimit::ConditionalIneligible.into());
         }
 
         basis.prepare(&source).await?;
@@ -117,7 +118,7 @@ pub(crate) async fn recovery_worker<'k, K: Kernel>(
         }
 
         if rt.borrow().slots[id].disabled {
-            return Err(RunError::Stopped(StopReason::ConditionalIneligible));
+            return Err(InferenceLimit::ConditionalIneligible.into());
         }
 
         if ce.is_none() {
