@@ -13,7 +13,7 @@ fn slot(branch: usize) -> Slot<'static, kernel::ExactKernel> {
         ),
         disabled: false,
         published: None,
-        mail: None,
+        refutation: None,
         revision: 0,
         stop: None,
     }
@@ -34,21 +34,21 @@ fn rejecting() -> Hyp<'static, kernel::ExactKernel> {
 }
 
 #[test]
-fn a_refutation_withdraws_once_and_republication_clears_stale_mail() {
+fn a_refutation_withdraws_once_and_republication_clears_stale_refutation() {
     let mut portfolio = portfolio(&[0]);
     let revision = portfolio.publish(0, rejecting()).unwrap();
     let first = portfolio.observe(&[0], true, &ExactKernel, |_| {});
     let second = portfolio.observe(&[0], true, &ExactKernel, |_| {});
 
     assert_eq!((first.withdrawals, second.withdrawals), (1, 0));
-    assert_eq!(portfolio[0].mail, Some((revision, vec![0])));
+    assert_eq!(portfolio[0].refutation, Some(vec![0]));
 
     let next = portfolio.publish(0, rejecting()).unwrap();
 
     portfolio.complete_level(0, revision, 10);
 
     assert_eq!(next, revision + 1);
-    assert!(portfolio[0].mail.is_none());
+    assert!(portfolio[0].refutation.is_none());
     assert_eq!(portfolio[0].published.as_ref().unwrap().level, 0);
 }
 
@@ -131,7 +131,7 @@ fn completed_work_is_removed_before_another_poll() {
 }
 
 #[test]
-fn an_ineligible_positive_clears_mail_and_prevents_further_worker_polls() {
+fn an_ineligible_positive_clears_refutation_and_prevents_further_worker_polls() {
     let mut portfolio = portfolio(&[1]);
     let mut workers = Workers::default();
 
@@ -145,6 +145,6 @@ fn an_ineligible_positive_clears_mail_and_prevents_further_worker_polls() {
     workers.cancel_disabled(&portfolio);
 
     assert_eq!((effects.withdrawals, effects.disabled), (1, 1));
-    assert!(portfolio[0].mail.is_none());
+    assert!(portfolio[0].refutation.is_none());
     assert_eq!(workers.running(), 0);
 }

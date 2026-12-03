@@ -80,7 +80,7 @@ fn publish(rt: &Shared<'_, 'static, ExactKernel>, accepts_one: bool) {
             revision: 1,
             level: 0,
         }),
-        mail: None,
+        refutation: None,
         revision: 1,
         stop: None,
     });

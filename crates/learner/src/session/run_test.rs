@@ -69,7 +69,7 @@ mod rank_recovery_tests {
             basis: Basis::from_components(vec![Role::Internal], TermDomain::General, xs, es),
             disabled: false,
             published: None,
-            mail: None,
+            refutation: None,
             revision,
             stop: None,
         });
@@ -173,7 +173,7 @@ mod rank_recovery_tests {
                 let r = rt.borrow();
 
                 assert!(r.slots[0].published.is_none());
-                assert_eq!(r.slots[0].mail.as_ref().unwrap().0, p.revision);
+                assert_eq!(r.slots[0].refutation, Some(vec![0; period]));
 
                 refuted = true;
                 continue;

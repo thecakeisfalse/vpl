@@ -59,22 +59,20 @@ impl<'k, K: Kernel> inference::Observations<'k, K> for WorkerObservations<'_, '_
     }
 }
 
-fn pending<'k, K: Kernel>(
+fn pending_counterexample<'k, K: Kernel>(
     rt: &Shared<'_, 'k, K>,
     id: usize,
     h: &Hyp<'k, K>,
-    revision: usize,
 ) -> Result<Option<Id>> {
     let message = rt.borrow_mut().slots.take_refutation(id);
 
-    if let Some((rev, w)) = message {
+    if let Some(w) = message {
         let mut r = rt.borrow_mut();
         let v = *r.raw.get(&w).ok_or(RunError::Invariant {
             operation: "uncached refutation",
         })?;
 
         if h.accepts(&w) != v {
-            let _same_revision = rev == revision;
             return r
                 .arena
                 .encode(&w, h.model.roles())
@@ -146,7 +144,7 @@ pub(crate) async fn recovery_worker<'k, K: Kernel>(
                 loop {
                     tick(&rt).await?;
 
-                    if let Some(z) = pending(&rt, id, &h, revision)? {
+                    if let Some(z) = pending_counterexample(&rt, id, &h)? {
                         ce = Some(z);
                         break 'search;
                     }

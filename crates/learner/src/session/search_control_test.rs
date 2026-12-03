@@ -56,7 +56,7 @@ fn runtime(
                 revision: index + 1,
                 level: 0,
             }),
-            mail: None,
+            refutation: None,
             revision: index + 1,
             stop: None,
         })

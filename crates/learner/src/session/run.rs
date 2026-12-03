@@ -312,7 +312,7 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
                                     revision: 1,
                                     level: 0,
                                 }),
-                                mail: None,
+                                refutation: None,
                                 revision: 1,
                                 stop: None,
                             });
@@ -820,7 +820,7 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
                             basis,
                             disabled: false,
                             published: None,
-                            mail: None,
+                            refutation: None,
                             revision: 0,
                             stop: None,
                         })

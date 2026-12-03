@@ -113,7 +113,7 @@ fn receipt_counts_all_withdrawals_before_it_is_returned() -> Result<()> {
                 revision,
                 level: 0,
             }),
-            mail: None,
+            refutation: None,
             revision,
             stop: None,
         });
@@ -126,8 +126,8 @@ fn receipt_counts_all_withdrawals_before_it_is_returned() -> Result<()> {
     assert_eq!(runtime.stats.withdrawals, 2);
     assert!(runtime.slots.iter().all(|slot| slot.published.is_none()));
 
-    for (index, slot) in runtime.slots.iter().enumerate() {
-        assert_eq!(slot.mail, Some((index + 1, vec![0])));
+    for slot in runtime.slots.iter() {
+        assert_eq!(slot.refutation, Some(vec![0]));
     }
 
     assert!(observation.finish()?);

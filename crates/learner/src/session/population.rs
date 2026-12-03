@@ -25,7 +25,7 @@ pub(crate) struct Slot<'k, K: Kernel> {
     pub(crate) basis: Basis,
     pub(crate) disabled: bool,
     pub(crate) published: Option<Published<'k, K>>,
-    pub(crate) mail: Option<(usize, Vec<usize>)>,
+    pub(crate) refutation: Option<Vec<usize>>,
     pub(crate) revision: usize,
     pub(crate) stop: Option<Termination>,
 }
@@ -108,7 +108,7 @@ impl<'k, K: Kernel> Portfolio<'k, K> {
         }
 
         slot.revision += 1;
-        slot.mail = None;
+        slot.refutation = None;
         slot.published = Some(Published {
             hyp: Rc::new(hypothesis),
             revision: slot.revision,
@@ -117,8 +117,8 @@ impl<'k, K: Kernel> Portfolio<'k, K> {
         Ok(slot.revision)
     }
 
-    pub(crate) fn take_refutation(&mut self, id: usize) -> Option<(usize, Vec<usize>)> {
-        self.slots[id].mail.take()
+    pub(crate) fn take_refutation(&mut self, id: usize) -> Option<Vec<usize>> {
+        self.slots[id].refutation.take()
     }
 
     pub(crate) fn complete_level(&mut self, id: usize, revision: usize, level: usize) {
@@ -150,7 +150,7 @@ impl<'k, K: Kernel> Portfolio<'k, K> {
             {
                 slot.disabled = true;
                 slot.stop = Some(StopReason::ConditionalIneligible.into());
-                slot.mail = None;
+                slot.refutation = None;
                 effects.disabled += 1;
 
                 if let Some(publication) = slot.published.take() {
@@ -186,7 +186,7 @@ impl<'k, K: Kernel> Portfolio<'k, K> {
             let revision = publication.revision;
 
             slot.published = None;
-            slot.mail = Some((revision, word.to_vec()));
+            slot.refutation = Some(word.to_vec());
             effects.withdrawals += 1;
             emit(Refutation {
                 kind: "refutation",
@@ -317,7 +317,7 @@ impl<'a> Workers<'a> {
 
             self.stop(portfolio, id, reason.clone().into());
             portfolio.slots[id].disabled = true;
-            portfolio.slots[id].mail = None;
+            portfolio.slots[id].refutation = None;
             withdrawals += usize::from(portfolio.withdraw(id));
         }
 
