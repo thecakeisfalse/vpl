@@ -254,7 +254,7 @@ fn solver_snapshot_matches_live_guards_after_new_certificates() {
                     let roles = [left, right];
                     assert_eq!(
                         problem.allows(&roles),
-                        !bank.excludes(&roles, rank_limit, false)
+                        !bank.excludes(&roles, rank_limit, TermDomain::General)
                     );
                 }
             }

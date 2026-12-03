@@ -3,6 +3,7 @@
 use crate::run_error::Result;
 use crate::run_error::RunError;
 use crate::solver::{Metrics, RoleProblem, RoleSolver, SolveOutcome};
+use inference::TermDomain;
 use inference::rank_certificates::Database;
 use kernel::{Kernel, Role};
 use std::{collections::BTreeSet, time::Instant};
@@ -88,7 +89,7 @@ impl Admission {
             self.examined += 1;
 
             let accepted = !excluded.is_some_and(|visited| visited.contains(t))
-                && !bank.excludes(t, ceiling, false);
+                && !bank.excludes(t, ceiling, TermDomain::General);
             let result = accepted.then(|| t.clone());
 
             if !kernel::count_constraints::advance_roles(t) {

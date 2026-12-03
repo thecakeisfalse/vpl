@@ -30,7 +30,9 @@ fn missing_or_negative_labels_never_commit_a_seed_guard() {
         database.add_seed(&mut arena, &[0], &positive, 4).unwrap();
 
         let verdicts = |database: &Database<'_, kernel::ExactKernel>| {
-            Role::ALL.map(|role| [0, 1, 2, 3].map(|rank| database.excludes(&[role], rank, false)))
+            Role::ALL.map(|role| {
+                [0, 1, 2, 3].map(|rank| database.excludes(&[role], rank, TermDomain::General))
+            })
         };
         let before = verdicts(&database);
 
@@ -119,7 +121,7 @@ fn all_two_by_two_certificate_rows_require_actual_block_diagonal_paid_evidence()
                 .collect();
 
             for role in Role::ALL {
-                database.excludes(&[role], 2, false);
+                database.excludes(&[role], 2, TermDomain::General);
             }
 
             let cache_entries = database.cache.borrow().len();

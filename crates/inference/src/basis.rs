@@ -8,7 +8,7 @@ use kernel::{Kernel, MAX_DIMENSION, Role};
 use std::{collections::BTreeMap, future::Future};
 
 /// Constructor language used by one observation basis.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum TermDomain {
     /// All native VPA constructors, including unmatched calls and returns.
     General,

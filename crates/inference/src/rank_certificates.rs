@@ -123,7 +123,7 @@ fn make_guard(
     }
 }
 
-type RoleSelections = BTreeMap<(Vec<Role>, bool), Vec<Option<SelectedDimension>>>;
+type RoleSelections = BTreeMap<(Vec<Role>, TermDomain), Vec<Option<SelectedDimension>>>;
 
 /// Input restrictions and paid observations for a checked basis transfer.
 pub struct Transfer<'a> {
@@ -373,10 +373,10 @@ impl<'k, K: Kernel> Database<'k, K> {
         Ok(())
     }
 
-    fn best(&self, theta: &[Role], wm: bool) -> Vec<Option<SelectedDimension>> {
+    fn best(&self, theta: &[Role], domain: TermDomain) -> Vec<Option<SelectedDimension>> {
         assert_eq!(theta.len(), self.a);
 
-        let key = (theta.to_vec(), wm);
+        let key = (theta.to_vec(), domain);
 
         if let Some(v) = self.cache.borrow().get(&key) {
             self.cache_hits.set(self.cache_hits.get() + 1);
@@ -389,7 +389,10 @@ impl<'k, K: Kernel> Database<'k, K> {
             self.blocks.iter().map(|block| GuardedDimension {
                 sort: block.sort,
                 minimum: block.n,
-                guard: if wm { &block.w } else { &block.g },
+                guard: match domain {
+                    TermDomain::General => &block.g,
+                    TermDomain::WellMatched => &block.w,
+                },
             }),
             || self.checks.set(self.checks.get() + 1),
         );
@@ -402,8 +405,8 @@ impl<'k, K: Kernel> Database<'k, K> {
     ///
     /// # Panics
     /// The role vector must match the database alphabet size.
-    pub fn dimensions(&self, theta: &[Role], wm: bool) -> Vec<usize> {
-        self.best(theta, wm)
+    pub fn dimensions(&self, theta: &[Role], domain: TermDomain) -> Vec<usize> {
+        self.best(theta, domain)
             .iter()
             .map(|b| b.map_or(0, |selection| selection.minimum))
             .collect()
@@ -413,8 +416,8 @@ impl<'k, K: Kernel> Database<'k, K> {
     ///
     /// # Panics
     /// The role vector must match the database alphabet size.
-    pub fn excludes(&self, theta: &[Role], d: usize, wm: bool) -> bool {
-        !within_rank(self.dimensions(theta, wm), d)
+    pub fn excludes(&self, theta: &[Role], d: usize, domain: TermDomain) -> bool {
+        !within_rank(self.dimensions(theta, domain), d)
     }
 
     /// Compile solver-independent bounds for the general constructor signature.
@@ -473,7 +476,7 @@ impl<'k, K: Kernel> Database<'k, K> {
             return Err(Failure::Stopped(Limit::ConditionalIneligible).into());
         }
 
-        let best = self.best(theta, wm);
+        let best = self.best(theta, domain);
 
         let size = best
             .iter()

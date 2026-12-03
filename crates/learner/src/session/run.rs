@@ -103,12 +103,28 @@ impl Branch {
     }
 }
 
-fn allowed<'k, K: Kernel>(rt: &Runtime<'_, 'k, K>, theta: &[Role], branch: usize) -> bool {
-    branch == 0
+fn branch_domain(branch: usize, policy: ConditionalPolicy) -> TermDomain {
+    if branch == 1 && policy == ConditionalPolicy::WellMatchedHypotheses {
+        TermDomain::WellMatched
+    } else {
+        TermDomain::General
+    }
+}
+
+fn eligible_roles<'k, K: Kernel>(
+    rt: &Runtime<'_, 'k, K>,
+    bank: &inference::rank_certificates::Database<'k, K>,
+    roles: &[Role],
+    branch: usize,
+    ceiling: usize,
+) -> bool {
+    let positives_allow = branch == 0
         || rt
             .positives
             .iter()
-            .all(|(_, w)| rt.kernel.balanced(w, theta))
+            .all(|(_, word)| rt.kernel.balanced(word, roles));
+
+    positives_allow && !bank.excludes(roles, ceiling, branch_domain(branch, rt.limits.conditional))
 }
 
 fn retained_slot<'k, K: Kernel>(
@@ -124,13 +140,7 @@ fn retained_slot<'k, K: Kernel>(
             s.branch == branch
                 && !s.disabled
                 && !b.visited.contains(s.basis.roles())
-                && allowed(rt, s.basis.roles(), branch)
-                && !bank.excludes(
-                    s.basis.roles(),
-                    b.d,
-                    branch == 1
-                        && rt.limits.conditional == ConditionalPolicy::WellMatchedHypotheses,
-                )
+                && eligible_roles(rt, bank, s.basis.roles(), branch, b.d)
         })
         .min_by_key(|(id, s)| (std::cmp::Reverse(s.basis.rank()), *id))
         .map(|(id, _)| id)
@@ -668,12 +678,7 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
 
                 if let Some(theta) = theta {
                     if state.visited.contains(&theta)
-                        || !allowed(&rt.borrow(), &theta, branch)
-                        || bank.excludes(
-                            &theta,
-                            state.d,
-                            branch == 1 && mode == ConditionalPolicy::WellMatchedHypotheses,
-                        )
+                        || !eligible_roles(&rt.borrow(), &bank, &theta, branch, state.d)
                     {
                         if branch == 0 {
                             fatal = true;
@@ -737,12 +742,7 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
                             }
                         };
 
-                        let domain =
-                            if branch == 1 && mode == ConditionalPolicy::WellMatchedHypotheses {
-                                TermDomain::WellMatched
-                            } else {
-                                TermDomain::General
-                            };
+                        let domain = branch_domain(branch, mode);
 
                         let bases = {
                             let mut r = rt.borrow_mut();
@@ -931,7 +931,7 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
                                         branches[b].d,
                                         r.limits.rank,
                                     ),
-                                    b == 1 && mode == ConditionalPolicy::WellMatchedHypotheses,
+                                    branch_domain(b, mode),
                                 ) {
                                     r.stats.withdrawals +=
                                         usize::from(tasks.exclude(&mut r.slots, j));
@@ -999,13 +999,7 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
                     match scan.step().map_err(count_error) {
                         Ok(RoleStep::Exhausted) => Some(false),
                         Ok(RoleStep::Candidate(t)) => {
-                            if allowed(&rt.borrow(), &t, 1)
-                                && !bank.excludes(
-                                    &t,
-                                    state.d,
-                                    branch == 1 && mode == ConditionalPolicy::WellMatchedHypotheses,
-                                )
-                            {
+                            if eligible_roles(&rt.borrow(), &bank, &t, branch, state.d) {
                                 Some(true)
                             } else {
                                 None
