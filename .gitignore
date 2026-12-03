@@ -29,3 +29,5 @@ target/
 
 # Research reports live in the original VPA archive.
 /docs/
+
+!/.github/workflows/rust.yml
