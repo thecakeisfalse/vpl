@@ -2,6 +2,7 @@
 
 use crate::run_error::Result;
 use crate::run_error::{RunError, StopReason, Termination};
+use crate::session::CONDITIONAL_BRANCH;
 use inference::Limit as InferenceLimit;
 use inference::hypothesis::Hyp;
 use inference::{Basis, RankCertificate};
@@ -145,7 +146,7 @@ impl<'k, K: Kernel> Portfolio<'k, K> {
 
         for (id, slot) in self.slots.iter_mut().enumerate() {
             if label
-                && slot.branch == 1
+                && slot.branch == CONDITIONAL_BRANCH
                 && !slot.disabled
                 && !kernel.balanced(word, slot.basis.roles())
             {

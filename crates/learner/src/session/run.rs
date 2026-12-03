@@ -20,7 +20,7 @@ use crate::session::scheduling::{
 };
 use crate::session::search_control::{ExplorationController, SearchController};
 use crate::session::worker::recovery_worker;
-use crate::session::{Runtime, charge};
+use crate::session::{CONDITIONAL_BRANCH, GENERAL_BRANCH, Runtime, Shared, charge};
 
 use crate::solver::{Metrics, RoleSolver};
 use ::kernel::{CountSpace, RoleScan, RoleStep};
@@ -105,7 +105,7 @@ impl Branch {
 }
 
 fn branch_domain(branch: usize, policy: ConditionalPolicy) -> TermDomain {
-    if branch == 1 && policy == ConditionalPolicy::WellMatchedHypotheses {
+    if branch == CONDITIONAL_BRANCH && policy == ConditionalPolicy::WellMatchedHypotheses {
         TermDomain::WellMatched
     } else {
         TermDomain::General
@@ -119,7 +119,7 @@ fn eligible_roles<'k, K: Kernel>(
     branch: usize,
     ceiling: usize,
 ) -> bool {
-    let positives_allow = branch == 0
+    let positives_allow = branch == GENERAL_BRANCH
         || rt
             .positives
             .iter()
@@ -152,11 +152,36 @@ pub struct SeededOutcome<'k, K: Kernel> {
     pub seeds: SeedReport,
 }
 
-// Included inside the private learner namespace of the recovery profile only.
 // A previously audited publication is evidence for spending bounded extra work,
 // never a claim that its role assignment or language is correct.
 
 impl Branch {
+    fn stop_counts<'k, K: Kernel>(
+        &mut self,
+        rt: &Shared<'_, 'k, K>,
+        workers: &mut Workers<'_>,
+        space: &mut Option<Box<dyn CountSpace>>,
+        failure: RunError,
+    ) -> Result<(), RunError> {
+        if !matches!(
+            failure,
+            RunError::Stopped(StopReason::Inference(InferenceLimit::KernelLimit {
+                source: ::kernel::Error::ArithmeticLimit,
+            }))
+        ) {
+            return Err(failure);
+        }
+
+        self.stopped = Some(failure.clone().into());
+        *space = None;
+
+        let mut runtime = rt.borrow_mut();
+
+        runtime.stats.withdrawals +=
+            workers.disable_branch(&mut runtime.slots, CONDITIONAL_BRANCH, &failure);
+        Ok(())
+    }
+
     fn advance_recovery(&mut self, cap: usize, kernel: Option<&dyn CountSpace>) -> bool {
         let Some(next) = next_ceiling(self.d, cap) else {
             self.stopped = Some(StopReason::CeilingLimit.into());
@@ -399,7 +424,8 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
                 ));
 
                 if kernel.is_none() {
-                    branches[1].stopped = Some(StopReason::KernelUnavailable.into());
+                    branches[CONDITIONAL_BRANCH].stopped =
+                        Some(StopReason::KernelUnavailable.into());
                 }
             } else {
                 branches.push(Branch::new(
@@ -503,7 +529,7 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
             }
 
             // No branch can turn a new positive into a global role exclusion.
-            if dual && branches[1].stopped.is_none() {
+            if dual && branches[CONDITIONAL_BRANCH].stopped.is_none() {
                 while processed < rt.borrow().positives.len() {
                     paid!();
 
@@ -528,28 +554,19 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
                             r.stats.kernel_rows += 1;
                             r.stats.kernel_events.push((q, space.rank()));
                             if changed {
-                                branches[1].reset_scans(kernel.as_deref());
+                                branches[CONDITIONAL_BRANCH].reset_scans(kernel.as_deref());
                             }
                         }
                         Err(e) => {
-                            if !matches!(
+                            if let Err(error) = branches[CONDITIONAL_BRANCH].stop_counts(
+                                &rt,
+                                &mut tasks,
+                                &mut kernel,
                                 e,
-                                RunError::Stopped(StopReason::Inference(
-                                    InferenceLimit::KernelLimit {
-                                        source: ::kernel::Error::ArithmeticLimit
-                                    }
-                                ))
                             ) {
                                 fatal = true;
-                                stop = Some(e.into());
+                                stop = Some(error.into());
                                 break 'run;
-                            }
-
-                            branches[1].stopped = Some(e.clone().into());
-                            kernel = None;
-                            {
-                                let mut r = rt.borrow_mut();
-                                r.stats.withdrawals += tasks.disable_branch(&mut r.slots, 1, &e);
                             }
                             break;
                         }
@@ -560,24 +577,24 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
             tasks.cancel_disabled(&rt.borrow().slots);
 
             if dual {
-                let no_future = tasks.live_in(&rt.borrow().slots, 1) == 0;
+                let no_future = tasks.live_in(&rt.borrow().slots, CONDITIONAL_BRANCH) == 0;
 
                 let all = rt.borrow().limits.live_workers;
 
-                let b = if branches[1].stopped.is_some() && no_future {
+                let b = if branches[CONDITIONAL_BRANCH].stopped.is_some() && no_future {
                     0
                 } else {
                     let nu = alphabet - kernel.as_deref().map(CountSpace::rank).unwrap_or(0);
                     conditional_reserve(nu, all)
                 };
 
-                if branches[1].live != b {
+                if branches[CONDITIONAL_BRANCH].live != b {
                     let mut r = rt.borrow_mut();
                     let q = r.stats.mq;
                     r.stats.reserve_events.push((q, all - b, b));
                 }
 
-                branches[1].live = b;
+                branches[CONDITIONAL_BRANCH].live = b;
                 branches[0].live = all - b;
             }
 
@@ -612,7 +629,7 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
 
                 let theta = if let Some(id) = retained {
                     Some(rt.borrow().slots[id].basis.roles().to_vec())
-                } else if branch == 0 {
+                } else if branch == GENERAL_BRANCH {
                     rt.borrow_mut().stats.admission_solver_calls += 1;
 
                     match admission.step(
@@ -657,24 +674,10 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
                         Ok(RoleStep::Candidate(t)) => Some(t),
                         Ok(RoleStep::Pending) => None,
                         Err(e) => {
-                            if !matches!(
-                                e,
-                                RunError::Stopped(StopReason::Inference(
-                                    InferenceLimit::KernelLimit {
-                                        source: ::kernel::Error::ArithmeticLimit
-                                    }
-                                ))
-                            ) {
+                            if let Err(error) = state.stop_counts(&rt, &mut tasks, &mut kernel, e) {
                                 fatal = true;
-                                stop = Some(e.into());
+                                stop = Some(error.into());
                                 break 'run;
-                            }
-
-                            state.stopped = Some(e.clone().into());
-                            kernel = None;
-                            {
-                                let mut r = rt.borrow_mut();
-                                r.stats.withdrawals += tasks.disable_branch(&mut r.slots, 1, &e);
                             }
                             continue;
                         }
@@ -685,7 +688,7 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
                     if state.visited.contains(&theta)
                         || !eligible_roles(&rt.borrow(), &bank, &theta, branch, state.d)
                     {
-                        if branch == 0 {
+                        if branch == GENERAL_BRANCH {
                             fatal = true;
                             stop = Some(
                                 RunError::Invariant {
@@ -854,7 +857,7 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
 
                     if retained.is_some() {
                         r.stats.warm_resumes += 1;
-                    } else if branch == 0 {
+                    } else if branch == GENERAL_BRANCH {
                         r.stats.solver_admissions += 1;
                     }
                 }
@@ -977,7 +980,7 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
 
                 paid!();
 
-                let feasible = if branch == 0 {
+                let feasible = if branch == GENERAL_BRANCH {
                     match admission.step(alphabet, &bank, state.d, None, role_solver, &mut solver) {
                         Ok(Step::Found(_)) => Some(true),
                         Ok(Step::Exhausted) => Some(false),
@@ -1014,24 +1017,10 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
                         }
                         Ok(RoleStep::Pending) => None,
                         Err(e) => {
-                            if !matches!(
-                                e,
-                                RunError::Stopped(StopReason::Inference(
-                                    InferenceLimit::KernelLimit {
-                                        source: ::kernel::Error::ArithmeticLimit
-                                    }
-                                ))
-                            ) {
+                            if let Err(error) = state.stop_counts(&rt, &mut tasks, &mut kernel, e) {
                                 fatal = true;
-                                stop = Some(e.into());
+                                stop = Some(error.into());
                                 break 'run;
-                            }
-
-                            state.stopped = Some(e.clone().into());
-                            kernel = None;
-                            {
-                                let mut r = rt.borrow_mut();
-                                r.stats.withdrawals += tasks.disable_branch(&mut r.slots, 1, &e);
                             }
                             continue;
                         }
@@ -1044,7 +1033,11 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
                     Some(false) => {
                         if !state.advance_recovery(
                             rt.borrow().limits.rank,
-                            if branch == 1 { kernel.as_deref() } else { None },
+                            if branch == CONDITIONAL_BRANCH {
+                                kernel.as_deref()
+                            } else {
+                                None
+                            },
                         ) {
                             continue;
                         }

@@ -25,6 +25,93 @@ mod rank_recovery_tests {
         );
     }
 
+    #[test]
+    fn count_arithmetic_limit_stops_only_conditional_workers_and_their_publications() {
+        let rt = periodic_runtime(2, 0);
+        let mut workers = Workers::default();
+        let mut space = Some(::kernel::ExactKernel.counts(1).unwrap());
+        let mut branch = Branch::new(9, 3, space.as_deref());
+
+        {
+            let mut runtime = rt.borrow_mut();
+            let basis = runtime.slots[0].basis.snapshot();
+
+            runtime.slots.push(Slot {
+                branch: CONDITIONAL_BRANCH,
+                basis,
+                disabled: false,
+                published: None,
+                refutation: None,
+                revision: 0,
+                stop: None,
+            });
+
+            for id in 0..runtime.slots.len() {
+                runtime
+                    .slots
+                    .publish(id, Hyp::zero_with_kernel(1, &::kernel::ExactKernel))
+                    .unwrap();
+                workers
+                    .start(&mut runtime.slots, id, Box::pin(std::future::pending()))
+                    .unwrap();
+            }
+        }
+
+        branch
+            .stop_counts(
+                &rt,
+                &mut workers,
+                &mut space,
+                count_error(::kernel::Error::ArithmeticLimit),
+            )
+            .unwrap();
+
+        let runtime = rt.borrow();
+
+        assert!(space.is_none());
+        assert_eq!(workers.ids(), vec![GENERAL_BRANCH]);
+        assert!(branch.stopped.is_some());
+        assert!(runtime.slots[GENERAL_BRANCH].published.is_some());
+        assert!(!runtime.slots[GENERAL_BRANCH].disabled);
+        assert!(runtime.slots[CONDITIONAL_BRANCH].published.is_none());
+        assert!(runtime.slots[CONDITIONAL_BRANCH].disabled);
+        assert_eq!(runtime.stats.withdrawals, 1);
+    }
+
+    #[test]
+    fn other_count_failures_preserve_live_state_and_propagate_the_original_error() {
+        for failure in [
+            count_error(::kernel::Error::AlphabetLimit { actual: 65 }),
+            count_error(::kernel::Error::SingularMatrix),
+        ] {
+            let rt = periodic_runtime(2, 0);
+            let mut workers = Workers::default();
+            let mut space = Some(::kernel::ExactKernel.counts(1).unwrap());
+            let mut branch = Branch::new(9, 3, space.as_deref());
+            let expected = failure.to_string();
+
+            workers
+                .start(
+                    &mut rt.borrow_mut().slots,
+                    0,
+                    Box::pin(std::future::pending()),
+                )
+                .unwrap();
+
+            let error = branch
+                .stop_counts(&rt, &mut workers, &mut space, failure)
+                .unwrap_err();
+            let runtime = rt.borrow();
+
+            assert_eq!(error.to_string(), expected);
+            assert!(space.is_some());
+            assert!(branch.stopped.is_none());
+            assert_eq!(workers.ids(), vec![GENERAL_BRANCH]);
+            assert!(!runtime.slots[GENERAL_BRANCH].disabled);
+            assert_eq!(runtime.stats.withdrawals, 0);
+        }
+    }
+
     fn periodic_runtime(
         period: usize,
         revision: usize,

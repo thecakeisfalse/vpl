@@ -30,6 +30,10 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
+// Stable positions in the scheduling and diagnostic branch arrays.
+pub(super) const GENERAL_BRANCH: usize = 0;
+pub(super) const CONDITIONAL_BRANCH: usize = 1;
+
 /// Accounting for paid queries, model refinement and cooperative scheduling.
 #[derive(Default, Debug)]
 pub struct Stats {
