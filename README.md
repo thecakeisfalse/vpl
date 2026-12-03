@@ -10,9 +10,9 @@ Call/Return/Internal; токенизация исходного текста н�
   и линейная алгебра над GF(2).
 - `crates/model/` — проверенное представление модели, предсказание, сериализация,
   развёртка в VPA и заменяемый вывод. Зависит от kernel; learner и Z3 не нужны.
-- `crates/inference/` — типизированные деревья, observation tables, локальные
-  fitters, rank certificates и математический контракт ограничений ролей.
-  Зависит от kernel и model; session и Z3 не нужны.
+- `crates/inference/` — observation basis с фиксированными ролями, типизированные
+  деревья, fitting, refinement контрпримером, rank certificates и математический
+  контракт ограничений ролей. Зависит от kernel и model; session и Z3 не нужны.
 - `crates/search/` — поисковые порты, генерация слов и эмпирическое обнаружение
   контекстов. Зависит от model и kernel; learner и Z3 не нужны.
 - `crates/learner/` — обучение, optional seeds, восстановление,
@@ -23,7 +23,6 @@ Call/Return/Internal; токенизация исходного текста н�
 Kernel использует Serde для enum ролей и thiserror для ошибок. Model использует
 Serde для данных модели; Learner — для диагностик, а также native bindings `z3`
 из prove-rs/z3.rs. Собственный unsafe запрещён во всех шести crates.
-
 
 В этом этапе добавлены две сторонние зависимости:
 
@@ -78,6 +77,20 @@ Session учитывает фактически полученное наблю�
 Futures хранятся вне Runtime, чтобы не образовывать цикл владения через `Rc`.
 Локальные fitting caches принадлежат `inference/membership.rs`; общий журнал —
 session. `result` проверяет модель по всему оплаченному transcript перед выдачей.
+
+`inference::Basis` хранит роли, `TermDomain`, представителей и различающие контексты.
+Он сам готовит observation grids, подгоняет модель, уточняет basis контрпримером
+и строит rank-сертификат. После уточнения старые grids недоступны; snapshot
+возобновляется с повторной подготовкой. Worker не управляет отдельными массивами
+basis и не интерпретирует коэффициенты.
+
+`inference::Observations` задаёт оплаченные MQ, checkpoints, краткосрочный доступ
+к общей arena и события fitting/refinement. Production adapter заимствует уже
+существующий runtime; он не создаёт дополнительный `Rc`, журнал или kernel.
+Независимый тестовый adapter работает без learner и Z3 и проверяет в том числе
+прерывание на каждом checkpoint уточнения. Публикации, stop policy и бюджеты
+остаются в learner. Внутренний constructor cursor скрыт за `Basis::enumerate`;
+`EnumerationStep` различает выданный term, административный шаг и исчерпание.
 
 Приватные тесты лежат рядом с реализацией в `*_test.rs` и подключаются
 через `#[cfg(test)]` и короткий `#[path = "name_test.rs"]`.

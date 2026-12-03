@@ -44,11 +44,13 @@ fn runtime(
         .enumerate()
         .map(|(index, hypothesis)| Slot {
             branch: 0,
-            wm: false,
+            basis: inference::Basis::from_components(
+                vec![Role::Internal],
+                inference::TermDomain::General,
+                vec![vec![]; 4],
+                vec![vec![]; 4],
+            ),
             disabled: false,
-            theta: vec![Role::Internal],
-            xs: vec![],
-            es: vec![],
             published: Some(Published {
                 hyp: Rc::new(hypothesis),
                 revision: index + 1,

@@ -16,7 +16,7 @@ mod solver;
 pub use config::{ConditionalPolicy, LearningConfig};
 pub use defaults::{learn, learn_indices};
 pub use error::{Error, Result};
-pub use inference::rank_certificates::Clause as RankCertificate;
+pub use inference::RankCertificate;
 pub use learner::Learner;
 pub use run_error::{RunError, StopReason, Termination};
 pub use session::Stats as LearningStats;

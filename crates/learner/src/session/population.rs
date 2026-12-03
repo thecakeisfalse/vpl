@@ -3,9 +3,8 @@
 use crate::run_error::Result;
 use crate::run_error::{RunError, StopReason, Termination};
 use inference::hypothesis::Hyp;
-use inference::rank_certificates::Clause;
-use inference::tree::Id;
-use kernel::{Kernel, Role};
+use inference::{Basis, RankCertificate};
+use kernel::Kernel;
 use std::{
     collections::BTreeMap,
     future::Future,
@@ -23,11 +22,8 @@ pub(crate) struct Published<'k, K: Kernel> {
 
 pub(crate) struct Slot<'k, K: Kernel> {
     pub(crate) branch: usize,
-    pub(crate) wm: bool,
+    pub(crate) basis: Basis,
     pub(crate) disabled: bool,
-    pub(crate) theta: Vec<Role>,
-    pub(crate) xs: Vec<Vec<Id>>,
-    pub(crate) es: Vec<Vec<Id>>,
     pub(crate) published: Option<Published<'k, K>>,
     pub(crate) mail: Option<(usize, Vec<usize>)>,
     pub(crate) revision: usize,
@@ -99,11 +95,8 @@ impl<'k, K: Kernel> Portfolio<'k, K> {
         self.slots[id].published.take().is_some()
     }
 
-    pub(crate) fn update_basis(&mut self, id: usize, xs: &[Vec<Id>], es: &[Vec<Id>]) {
-        let slot = &mut self.slots[id];
-
-        slot.xs = xs.to_vec();
-        slot.es = es.to_vec();
+    pub(crate) fn update_basis(&mut self, id: usize, basis: &Basis) {
+        self.slots[id].basis = basis.snapshot();
     }
 
     /// Caller has completed the full paid-journal audit without yielding.
@@ -150,7 +143,11 @@ impl<'k, K: Kernel> Portfolio<'k, K> {
         };
 
         for (id, slot) in self.slots.iter_mut().enumerate() {
-            if label && slot.branch == 1 && !slot.disabled && !kernel.balanced(word, &slot.theta) {
+            if label
+                && slot.branch == 1
+                && !slot.disabled
+                && !kernel.balanced(word, slot.basis.roles())
+            {
                 slot.disabled = true;
                 slot.stop = Some(StopReason::ConditionalIneligible.into());
                 slot.mail = None;
@@ -203,7 +200,7 @@ impl<'k, K: Kernel> Portfolio<'k, K> {
     }
 }
 
-type Task<'a> = Pin<Box<dyn Future<Output = Result<Clause>> + 'a>>;
+type Task<'a> = Pin<Box<dyn Future<Output = Result<RankCertificate>> + 'a>>;
 
 /// Tasks are keyed by stable portfolio identity, never aligned parallel vectors.
 /// Kept outside Runtime: task futures borrow its shared state, so owning them there
@@ -275,7 +272,7 @@ impl<'a> Workers<'a> {
         &mut self,
         id: usize,
         context: &mut Context<'_>,
-    ) -> Option<Poll<Result<Clause>>> {
+    ) -> Option<Poll<Result<RankCertificate>>> {
         let result = self.tasks.get_mut(&id)?.as_mut().poll(context);
 
         if result.is_ready() {

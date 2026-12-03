@@ -2,12 +2,13 @@
 
 use crate::error::{Failure, Limit};
 use crate::{
+    Basis, RankCertificate, TermDomain,
     hypothesis::inv,
     roles::{
         GuardedDimension, RoleBound, RoleGuard as Guard, SelectedDimension, select_dimensions,
         within_rank,
     },
-    tree::{Arena, Id, Op, Result},
+    tree::{Arena, Op, Result},
 };
 use kernel::{Kernel, MAX_DIMENSION, Role};
 use std::{
@@ -15,28 +16,6 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     time::Instant,
 };
-
-/// A rank obstruction witnessed by actual labelled observations.
-#[derive(Clone, Debug)]
-pub struct Clause {
-    /// Order of the nonsingular labelled observation minor.
-    pub order: usize,
-    /// Symbol roles required by this witness.
-    pub support: Vec<(usize, Role)>,
-    /// Packed rows of the labelled observation matrix.
-    pub basis: Vec<u64>,
-    /// Arena-local roots needed to reconstruct the witness.
-    pub roots: Vec<usize>,
-    /// Component indices and their witnessed dimensions.
-    pub components: Vec<(usize, usize)>,
-}
-
-impl Clause {
-    /// Check whether this witness excludes the roles at the proposed dimension.
-    pub fn excludes(&self, t: &[Role], d: usize) -> bool {
-        self.order > d && self.support.iter().all(|&(a, r)| t[a] == r)
-    }
-}
 
 #[derive(Clone, Debug)]
 struct Block {
@@ -150,8 +129,8 @@ type RoleSelections = BTreeMap<(Vec<Role>, bool), Vec<Option<SelectedDimension>>
 pub struct Transfer<'a> {
     /// Visibility assignment receiving the transferred representatives.
     pub roles: &'a [Role],
-    /// Whether transfer requires the well-matched constructor signature.
-    pub well_matched: bool,
+    /// Constructor language required by the receiving basis.
+    pub domain: TermDomain,
     /// An actually paid positive word anchoring the full-word sort.
     pub seed: &'a [usize],
     /// Maximum total dimension accepted by this transfer.
@@ -164,10 +143,8 @@ pub struct Transfer<'a> {
 
 /// Reconstructed basis data committed only after complete validation.
 pub struct TransferredBasis {
-    /// Checked representative terms grouped by signature sort.
-    pub representatives: Vec<Vec<Id>>,
-    /// Checked distinguishing contexts grouped by representative sort.
-    pub contexts: Vec<Vec<Id>>,
+    /// The complete basis, retaining its checked roles and constructor language.
+    pub basis: Basis,
     /// Retained observation rows reconstructed during transfer.
     pub rows: usize,
 }
@@ -218,7 +195,7 @@ impl<'k, K: Kernel> Database<'k, K> {
         word: &[usize],
         raw: &BTreeMap<Vec<usize>, bool>,
         max: usize,
-    ) -> Result<Clause> {
+    ) -> Result<RankCertificate> {
         let clause = seed_clause(arena, self.a, word)?;
 
         self.add(arena, &clause, raw, max)?;
@@ -239,7 +216,7 @@ impl<'k, K: Kernel> Database<'k, K> {
     pub fn add(
         &mut self,
         arena: &Arena,
-        c: &Clause,
+        c: &RankCertificate,
         raw: &BTreeMap<Vec<usize>, bool>,
         max: usize,
     ) -> Result<()> {
@@ -252,7 +229,7 @@ impl<'k, K: Kernel> Database<'k, K> {
     fn add_checked(
         &mut self,
         arena: &Arena,
-        c: &Clause,
+        c: &RankCertificate,
         raw: &BTreeMap<Vec<usize>, bool>,
         max: usize,
     ) -> Result<()> {
@@ -473,12 +450,13 @@ impl<'k, K: Kernel> Database<'k, K> {
     ) -> Result<TransferredBasis> {
         let Transfer {
             roles: theta,
-            well_matched: wm,
+            domain,
             seed,
             dimension_limit: cap,
             word_limit: max,
             paid: raw,
         } = transfer;
+        let wm = domain == TermDomain::WellMatched;
 
         if raw.get(seed) != Some(&true) {
             return Err(Failure::Invariant {
@@ -593,10 +571,8 @@ impl<'k, K: Kernel> Database<'k, K> {
             .into());
         }
 
-        // Caller commits X/E only after this whole function succeeds.
         Ok(TransferredBasis {
-            representatives: xs,
-            contexts: es,
+            basis: Basis::from_components(theta.to_vec(), domain, xs, es),
             rows,
         })
     }
@@ -637,7 +613,7 @@ impl<'k, K: Kernel> Database<'k, K> {
     }
 }
 
-fn seed_clause(arena: &mut Arena, a: usize, w: &[usize]) -> Result<Clause> {
+fn seed_clause(arena: &mut Arena, a: usize, w: &[usize]) -> Result<RankCertificate> {
     let theta = vec![Role::Internal; a];
     let x = arena.encode(w, &theta)?;
     let mut e = 1;
@@ -651,7 +627,7 @@ fn seed_clause(arena: &mut Arena, a: usize, w: &[usize]) -> Result<Clause> {
     let roots = vec![0, x, e, 1];
     let support = arena.support(&roots);
 
-    Ok(Clause {
+    Ok(RankCertificate {
         order: 2,
         support,
         basis: vec![1, 2],

@@ -101,11 +101,13 @@ fn receipt_counts_all_withdrawals_before_it_is_returned() -> Result<()> {
     for revision in 1..=2 {
         runtime.slots.push(Slot {
             branch: 0,
-            wm: false,
+            basis: inference::Basis::from_components(
+                vec![Role::Internal],
+                inference::TermDomain::General,
+                vec![vec![]; 4],
+                vec![vec![]; 4],
+            ),
             disabled: false,
-            theta: vec![Role::Internal],
-            xs: vec![],
-            es: vec![],
             published: Some(Published {
                 hyp: Rc::new(Hyp::zero_with_kernel(1, &kernel::ExactKernel)),
                 revision,

@@ -68,11 +68,13 @@ fn publish(rt: &Shared<'_, 'static, ExactKernel>, accepts_one: bool) {
 
     runtime.slots.push(Slot {
         branch: 0,
-        wm: false,
+        basis: inference::Basis::from_components(
+            roles.clone(),
+            inference::TermDomain::General,
+            vec![vec![]; 2 * (roles.len() + 1)],
+            vec![vec![]; 2 * (roles.len() + 1)],
+        ),
         disabled: false,
-        theta: roles,
-        xs: Vec::new(),
-        es: Vec::new(),
         published: Some(Published {
             hyp: Rc::new(model),
             revision: 1,

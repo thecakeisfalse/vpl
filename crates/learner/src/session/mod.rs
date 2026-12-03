@@ -17,7 +17,7 @@ use crate::config::Limits;
 use crate::run_error::{RunError, StopReason};
 use crate::session::population::Portfolio;
 use inference::hypothesis::Hyp;
-use inference::tree::{Arena, Id, Op};
+use inference::tree::{Arena, Id};
 use kernel::{Kernel, Role};
 use std::{
     cell::RefCell,
@@ -316,14 +316,6 @@ pub(super) async fn mq<'k, K: Kernel>(rt: &Shared<'_, 'k, K>, t: Id) -> Result<b
     let w = r.arena.query_word(t, r.limits.word)?;
 
     r.observe(&w)?.finish()
-}
-
-pub(super) fn add<'k, K: Kernel>(rt: &Shared<'_, 'k, K>, op: Op, kids: &[Id]) -> Result<Id> {
-    rt.borrow_mut().arena.add(op, kids).map_err(RunError::from)
-}
-
-pub(super) fn plug<'k, K: Kernel>(rt: &Shared<'_, 'k, K>, c: Id, t: Id) -> Result<Id> {
-    rt.borrow_mut().arena.plug(c, t).map_err(RunError::from)
 }
 
 pub(super) fn charge<'k, K: Kernel>(rt: &Shared<'_, 'k, K>) -> Result<()> {

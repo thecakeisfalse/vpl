@@ -66,11 +66,8 @@ mod rank_recovery_tests {
 
         slots.push(Slot {
             branch: 0,
-            wm: false,
+            basis: Basis::from_components(vec![Role::Internal], TermDomain::General, xs, es),
             disabled: false,
-            theta: vec![Role::Internal],
-            xs,
-            es,
             published: None,
             mail: None,
             revision,
@@ -225,8 +222,9 @@ mod rank_recovery_tests {
         assert_eq!(clause.order, 8);
 
         inv(&::kernel::ExactKernel, &clause.basis).unwrap();
-        assert!(clause.excludes(&[Role::Internal], 4));
-        assert!(!clause.excludes(&[Role::Internal], 63));
+        assert!(clause.order > 4);
+        assert_eq!(clause.support, vec![(0, Role::Internal)]);
+        assert!(clause.order <= 63);
         assert_eq!(rt.borrow().stats.fits, 0);
         assert!(rt.borrow().slots[0].published.is_none());
     }

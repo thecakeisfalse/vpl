@@ -3,7 +3,6 @@
 use crate::{
     session::admission::Admission,
     session::search_control::SearchController,
-    session::worker::basis_rank,
     session::{Shared, charge},
 };
 use kernel::Kernel;
@@ -88,7 +87,7 @@ impl Recovery {
                 && s.published.is_none()
                 && s.stop.is_none()
                 && !s.disabled
-                && basis_rank(&s.xs).next_power_of_two() >= REFIT_TRIGGER_RANK
+                && s.basis.rank().next_power_of_two() >= REFIT_TRIGGER_RANK
         }) && r.slots.iter().all(|s| s.published.is_none())
     }
 

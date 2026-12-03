@@ -1,15 +1,17 @@
 use super::*;
-use kernel::ExactKernel;
+use kernel::{ExactKernel, Role};
 use std::{cell::Cell, task::Waker};
 
 fn slot(branch: usize) -> Slot<'static, kernel::ExactKernel> {
     Slot {
         branch,
-        wm: false,
+        basis: inference::Basis::from_components(
+            vec![Role::Call],
+            inference::TermDomain::General,
+            vec![vec![]; 4],
+            vec![vec![]; 4],
+        ),
         disabled: false,
-        theta: vec![Role::Call],
-        xs: vec![],
-        es: vec![],
         published: None,
         mail: None,
         revision: 0,

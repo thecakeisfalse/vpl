@@ -18,14 +18,14 @@ use crate::session::scheduling::{
     RefitScheduler, conditional_reserve, next_ceiling, recovery_slot_ceiling,
 };
 use crate::session::search_control::{ExplorationController, SearchController};
-use crate::session::worker::{basis_rank, recovery_worker};
+use crate::session::worker::recovery_worker;
 use crate::session::{Runtime, charge};
 
 use crate::solver::{Metrics, RoleSolver};
 use ::kernel::{CountSpace, RoleScan, RoleStep};
 use inference::hypothesis::{Hyp, inv};
-use inference::rank_certificates::Clause;
 use inference::tree::{Arena, Id, Op};
+use inference::{Basis, RankCertificate, TermDomain};
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},
@@ -46,12 +46,6 @@ fn count_error(error: ::kernel::Error) -> RunError {
     }
 }
 
-fn initial(alphabet: usize, t: Id) -> Vec<Vec<Id>> {
-    let mut v = vec![vec![]; 2 * (alphabet + 1)];
-    v[1].push(t);
-    v
-}
-
 pub struct Outcome<'k, K: Kernel> {
     pub acq: Option<AdaptiveSource>,
     pub hyp: Option<Hyp<'k, K>>,
@@ -63,7 +57,7 @@ pub struct Outcome<'k, K: Kernel> {
     pub positives: Vec<(usize, Vec<usize>)>,
     pub elapsed_us: u128,
     pub nodes: usize,
-    pub clauses: Vec<Clause>,
+    pub clauses: Vec<RankCertificate>,
     pub certificate_nodes: Vec<(Id, Op, Vec<Id>)>,
     pub slot_summary: Vec<(Vec<Role>, usize, Option<Termination>)>,
     pub slot_dimensions: Vec<Vec<usize>>,
@@ -73,7 +67,7 @@ pub struct Outcome<'k, K: Kernel> {
     pub wm_certificates: Vec<bool>,
 }
 
-fn wm_certificate(arena: &Arena, c: &Clause) -> bool {
+fn wm_certificate(arena: &Arena, c: &RankCertificate) -> bool {
     c.roots.iter().all(|&root| arena.is_well_matched(root))
 }
 
@@ -129,16 +123,16 @@ fn retained_slot<'k, K: Kernel>(
         .filter(|(_, s)| {
             s.branch == branch
                 && !s.disabled
-                && !b.visited.contains(&s.theta)
-                && allowed(rt, &s.theta, branch)
+                && !b.visited.contains(s.basis.roles())
+                && allowed(rt, s.basis.roles(), branch)
                 && !bank.excludes(
-                    &s.theta,
+                    s.basis.roles(),
                     b.d,
                     branch == 1
                         && rt.limits.conditional == ConditionalPolicy::WellMatchedHypotheses,
                 )
         })
-        .min_by_key(|(id, s)| (std::cmp::Reverse(basis_rank(&s.xs)), *id))
+        .min_by_key(|(id, s)| (std::cmp::Reverse(s.basis.rank()), *id))
         .map(|(id, _)| id)
 }
 
@@ -306,11 +300,13 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
                         Ok(e) => {
                             rt.borrow_mut().slots.push(Slot {
                                 branch: 0,
-                                wm: false,
+                                basis: Basis::from_components(
+                                    vec![],
+                                    TermDomain::General,
+                                    vec![vec![0], vec![x]],
+                                    vec![vec![e], vec![1]],
+                                ),
                                 disabled: false,
-                                theta: vec![],
-                                xs: vec![vec![0], vec![x]],
-                                es: vec![vec![e], vec![1]],
                                 published: Some(Published {
                                     hyp: Rc::new(h),
                                     revision: 1,
@@ -602,7 +598,7 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
                 paid!();
 
                 let theta = if let Some(id) = retained {
-                    Some(rt.borrow().slots[id].theta.clone())
+                    Some(rt.borrow().slots[id].basis.roles().to_vec())
                 } else if branch == 0 {
                     rt.borrow_mut().stats.admission_solver_calls += 1;
 
@@ -697,7 +693,7 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
                         .borrow()
                         .slots
                         .iter()
-                        .position(|s| s.branch == branch && s.theta == theta);
+                        .position(|s| s.branch == branch && s.basis.roles() == theta);
 
                     let id = if let Some(id) = existing {
                         id
@@ -741,6 +737,13 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
                             }
                         };
 
+                        let domain =
+                            if branch == 1 && mode == ConditionalPolicy::WellMatchedHypotheses {
+                                TermDomain::WellMatched
+                            } else {
+                                TermDomain::General
+                            };
+
                         let bases = {
                             let mut r = rt.borrow_mut();
                             let begin = Instant::now();
@@ -754,8 +757,7 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
                                     arena,
                                     inference::rank_certificates::Transfer {
                                         roles: &theta,
-                                        well_matched: branch == 1
-                                            && mode == ConditionalPolicy::WellMatchedHypotheses,
+                                        domain,
                                         seed: &seed,
                                         dimension_limit: state.d,
                                         word_limit: limits.word,
@@ -764,8 +766,7 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
                                 )
                             } else {
                                 Ok(inference::rank_certificates::TransferredBasis {
-                                    representatives: initial(alphabet, x),
-                                    contexts: initial(alphabet, 1),
+                                    basis: Basis::seed(theta.clone(), domain, x),
                                     rows: 0,
                                 })
                             };
@@ -775,8 +776,7 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
                         };
 
                         let inference::rank_certificates::TransferredBasis {
-                            representatives: xs,
-                            contexts: es,
+                            basis,
                             rows: reused,
                         } = match bases {
                             Ok(v) => v,
@@ -808,7 +808,7 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
                             break 'run;
                         }
 
-                        r.stats.initial_rank_sum += basis_rank(&xs);
+                        r.stats.initial_rank_sum += basis.rank();
 
                         if reused > 0 {
                             r.stats.transferred_workers += 1;
@@ -817,11 +817,8 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
 
                         r.slots.push(Slot {
                             branch,
-                            wm: branch == 1 && mode == ConditionalPolicy::WellMatchedHypotheses,
+                            basis,
                             disabled: false,
-                            theta: theta.clone(),
-                            xs,
-                            es,
                             published: None,
                             mail: None,
                             revision: 0,
@@ -939,7 +936,7 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
                                 let b = r.slots[j].branch;
 
                                 if bank.excludes(
-                                    &r.slots[j].theta,
+                                    r.slots[j].basis.roles(),
                                     recovery_slot_ceiling(
                                         r.slots[j].revision,
                                         branches[b].d,
@@ -1175,19 +1172,23 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
         clauses,
         certificate_nodes,
         slot_branches: r.slots.iter().map(|s| s.branch).collect(),
-        slot_wm: r.slots.iter().map(|s| s.wm).collect(),
+        slot_wm: r
+            .slots
+            .iter()
+            .map(|s| s.basis.domain() == TermDomain::WellMatched)
+            .collect(),
         branch_summary: branches.into_iter().map(|b| (b.d, b.stopped)).collect(),
         wm_certificates,
         slot_dimensions: r
             .slots
             .iter()
-            .map(|s| s.xs.iter().map(Vec::len).collect())
+            .map(|s| s.basis.dimensions().collect())
             .collect(),
         slot_summary: std::mem::take(&mut r.slots)
             .into_iter()
             .map(|s| {
-                let rank = basis_rank(&s.xs);
-                (s.theta, rank, s.stop)
+                let rank = s.basis.rank();
+                (s.basis.roles().to_vec(), rank, s.stop)
             })
             .collect(),
     }
