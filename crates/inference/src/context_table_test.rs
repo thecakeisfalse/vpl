@@ -2,8 +2,6 @@ use super::*;
 use crate::error::Error;
 use kernel::Role;
 
-// Two distinct call modules, recursive mixed nesting, matching call/return
-// types, and an even number of internal atoms within EACH module body.
 fn recursive(w: &[usize]) -> bool {
     let mut parity = false;
     let mut stack = vec![];
@@ -133,8 +131,6 @@ fn multi_call_recursive_and_paid_admission() {
 #[test]
 fn sequential_context_remembers_distant_first_symbol() {
     for row_cache in [RowCache::Disabled, RowCache::Enabled] {
-        // A regular language whose matching first/last bits are hidden behind
-        // an arbitrary number of identical separator atoms: bigrams cannot fit.
         let oracle = |w: &[usize]| {
             w.len() >= 2
                 && w[0] < 2

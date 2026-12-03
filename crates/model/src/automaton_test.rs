@@ -31,7 +31,6 @@ fn hypothesis(roles: Vec<Role>, width: usize, mut seed: u64) -> ModelData {
             table.push((seed >> 32) & mask);
         }
 
-        // Keep every module accessible, even when other generated maps are zero.
         if matches!(op, Op::E(_)) {
             table[0] = 1;
         }

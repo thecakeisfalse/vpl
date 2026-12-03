@@ -8,8 +8,6 @@ pub type Id = usize;
 /// A typed term or inference operation result.
 pub type Result<T> = std::result::Result<T, Error>;
 
-// A paused streaming parse. In a context the current prefix may be Hole;
-// saved frames remain ground until that prefix is folded into them.
 struct StreamState {
     s: usize,
     entry: usize,
@@ -444,8 +442,6 @@ impl Arena {
             cap,
             height_cap,
         };
-        // Both constants have arity zero and height one. The constructor's
-        // preconditions reserve their two slots; neither add can fail.
         a.add(Op::E(0), &[]).expect("first reserved constant fits");
         a.add(Op::Hole, &[]).expect("second reserved constant fits");
         a
@@ -715,7 +711,6 @@ impl Arena {
         out.into_iter().collect()
     }
 
-    // Unique hole sort for a canonical F_Root-output context.
     fn resolve_context_sort(&self, c: Id, output: usize) -> Option<usize> {
         let node = &self.nodes[c];
 

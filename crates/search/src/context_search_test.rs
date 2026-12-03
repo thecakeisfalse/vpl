@@ -1,8 +1,6 @@
 use super::*;
 use crate::Error;
 
-// The local nested fragment is deliberately NOT a standalone positive.
-// IDs have no semantic meaning to discovery, only to this toy oracle.
 fn nested(w: &[usize]) -> bool {
     if w.first() != Some(&81) || w.last() != Some(&13) || w.len() < 3 {
         return false;

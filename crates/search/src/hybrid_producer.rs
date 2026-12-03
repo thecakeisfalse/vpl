@@ -55,7 +55,6 @@ impl Turn {
     }
 }
 
-// Cartesian rectangles are frozen at birth; dimensions never grow underneath a cursor.
 struct Job {
     kind: Kind,
     ranges: Vec<Range<usize>>,
@@ -115,7 +114,6 @@ pub struct Producer {
     fragments: Vec<Rc<[usize]>>,
     seen: BTreeMap<Rc<[usize]>, usize>,
 
-    // Contexts represented by (word ID,start,end), appended one cut per ingestion step.
     cuts: Vec<(usize, usize, usize)>,
     jobs: VecDeque<Job>,
     ingest: Option<Ingest>,
@@ -187,7 +185,6 @@ impl Producer {
         true
     }
 
-    // Caller supplies one *actual positive ledger entry*, never model predictions.
     pub fn begin_positive(&mut self, w: &[usize]) -> bool {
         if self.ingest.is_some() {
             return false;
@@ -218,7 +215,6 @@ impl Producer {
         self.jobs.push_back(Job::new(kind, ranges));
     }
 
-    // One substring or cut per paid step, never a hidden full substring loop.
     fn ingest_step(&mut self) {
         let Some(mut q) = self.ingest.take() else {
             return;
@@ -289,7 +285,6 @@ impl Producer {
             vec![0..self.old_c, 0..old, old..f, 0..self.alphabet],
         );
 
-        // Prefix/suffix owners have variable lengths: padded cut positions are skipped locally.
         let p = self.words.len();
         let width = self.max_len + 1;
 

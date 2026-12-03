@@ -13,7 +13,6 @@ use search::{
     SearchStep, SearchView,
 };
 use std::{collections::BTreeSet, rc::Rc, time::Instant};
-// Keep the last 5% of time and MQ for ordinary learning and terminal work.
 const TERMINAL_RESERVE_DIVISOR: u32 = 20;
 const IDLE_ROUNDS: usize = 7;
 const POSITIVE_SAMPLE_LIMIT: usize = 256;
@@ -279,7 +278,6 @@ impl<'k, K: Kernel> SearchController<'k, K> {
     }
 }
 
-// Input adapter: expose paid evidence and frozen models, never the mutable Runtime.
 impl<'o, 'k, K: Kernel> ExplorationCorpus<'k, K> for Runtime<'o, 'k, K> {
     fn labels(&self) -> &std::collections::BTreeMap<Vec<usize>, bool> {
         &self.raw

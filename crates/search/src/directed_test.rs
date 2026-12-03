@@ -165,7 +165,6 @@ fn long_anchors_are_skipped_and_prediction_symbol_work_is_bounded() {
     assert_eq!(p.stats.short_word_limit, MAX_SHORT_WORD);
     assert!(short_symbols <= POOL_LIMIT * MAX_SHORT_WORD);
 
-    // Simulate real, agreeing answers from exhausting the short queue.
     for probe in &p.short {
         known.insert(probe.word.clone(), probe.predicted);
     }

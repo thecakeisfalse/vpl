@@ -14,12 +14,10 @@ use crate::session::structural;
 use inference::hypothesis::Hyp;
 use search::anchor_search;
 
-// Coverage gets one sixth of remaining MQ and one eighth of remaining time.
 const COVERAGE_MQ_DIVISOR: usize = 6;
 const COVERAGE_MQ_CAP: usize = 150_000;
 const COVERAGE_TIME_DIVISOR: u32 = 8;
 
-// Last complete doubling band before the 63-dimensional representation limit.
 const REFIT_TRIGGER_RANK: usize = 32;
 
 #[derive(Default)]
@@ -81,8 +79,6 @@ impl Recovery {
 
         let r = rt.borrow();
 
-        // 32 is the last full doubling band before the u64 basis cap of 63.
-        // A genuine refutation here puts an entire near-cap refit at risk.
         r.slots.iter().any(|s| {
             s.revision > 0
                 && s.published.is_none()

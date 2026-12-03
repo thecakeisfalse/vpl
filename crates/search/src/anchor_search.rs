@@ -194,8 +194,6 @@ fn candidate(
             Some(out)
         }
         Lane::SeparatorProbes => {
-            // Every separator/op pair receives an equal turn. A successful
-            // word licenses more proposals, never a hard separator inference.
             let mode = serial % 3;
             let [s, x, _] = digits(serial / 3, alphabet);
             let other = choose(serial / (3 * squared.max(1)));
@@ -253,9 +251,6 @@ fn candidate(
             })
         }
         Lane::Edits => {
-            // Replace or insert any anonymous atom at any position of a paid
-            // positive. This covers unobserved operators/opcodes and unary
-            // constructors before a recognized argument without role labels.
             let mode = serial % 3;
             let a = (serial / 3) % alphabet;
             let positions_total = anchors.iter().map(|w| w.len() + 1).sum::<usize>();
@@ -347,8 +342,6 @@ pub fn acquire(
         return Ok(result);
     }
 
-    // Explicit controller-independent work and retained-memory bounds. Caller
-    // additionally checks global wall, polls, symbols and paid membership caps.
     let max_steps = budget.saturating_mul(STEPS_PER_QUERY);
     let symbol_cap = max_steps.saturating_mul(word_limit.min(SYMBOL_WORK_WORD_CAP));
     let mut symbols = 0usize;
@@ -388,7 +381,7 @@ pub fn acquire(
             continue;
         }
 
-        symbols += probe.word.len(); // Includes rejected duplicates: generation costs are bounded.
+        symbols += probe.word.len();
 
         if !seen.insert(probe.word.clone()) {
             continue;
@@ -420,7 +413,6 @@ pub fn acquire(
         {
             result.anchors.push(probe.word);
 
-            // A separator may be discovered after an existing unary word.
             for word in &result.anchors {
                 recognize(word, &separators, &mut unary);
             }

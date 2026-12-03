@@ -236,8 +236,6 @@ impl From<std::time::SystemTimeError> for RunError {
 }
 
 impl RunError {
-    // Only restore an immediate adapter source. Walking the source chain would
-    // flatten nested failures and could turn an optional-search error into a stop.
     fn caller_failure(source: &(dyn std::error::Error + 'static)) -> Option<Self> {
         if let Some(original) = source.downcast_ref::<Self>() {
             return Some(original.clone());
@@ -333,7 +331,6 @@ impl From<StopReason> for Termination {
     }
 }
 
-// Text conversion happens only when exporting diagnostics.
 impl serde::Serialize for RunError {
     fn serialize<S: serde::Serializer>(
         &self,

@@ -36,7 +36,6 @@ use std::{
     time::{Instant, SystemTime},
 };
 
-// Fair bonus polls for previously published hypotheses that need refitting.
 const REFIT_QUANTUM: usize = 64;
 
 fn count_error(error: ::kernel::Error) -> RunError {
@@ -187,9 +186,6 @@ pub struct SeededOutcome<'k, K: Kernel> {
     pub seeds: SeedReport,
 }
 
-// A previously audited publication is evidence for spending bounded extra work,
-// never a claim that its role assignment or language is correct.
-
 impl Branch {
     fn stop_counts<'k, K: Kernel>(
         &mut self,
@@ -335,7 +331,6 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
         positive = None;
     }
 
-    // No state/cache import: A sees only this cold Runtime actual-positive prefix.
     let mut acq = rt
         .borrow()
         .limits
@@ -416,10 +411,6 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
                 wm_certificates.push(true);
                 clauses.push(c);
             }
-            // This particular all-Inner source encoding may exceed a local
-            // height cap even when a different role encoding fits. Record the
-            // unavailable optimization and let ordinary admission continue;
-            // no seed bound is asserted without its checked certificate.
             Err(RunError::Stopped(StopReason::Inference(InferenceLimit::HeightLimit))) => {
                 rt.borrow_mut().stats.seed_height_failures += 1
             }
@@ -563,7 +554,6 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
                 }
             }
 
-            // No branch can turn a new positive into a global role exclusion.
             if dual && branches[CONDITIONAL_BRANCH].stopped.is_none() {
                 while processed < rt.borrow().positives.len() {
                     paid!();
@@ -633,7 +623,6 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
                 branches[0].live = all - b;
             }
 
-            // One admission step per branch, followed by a fair poll of each live task.
             for (branch, state) in branches.iter_mut().enumerate() {
                 if state.stopped.is_some() {
                     continue;
@@ -846,10 +835,6 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
                 }
             }
 
-            // Ordinary fairness is unchanged: every live task gets its normal
-            // poll before at most 64 total round-robin refit polls. These do
-            // not admit new tasks, resurrect completed tasks or query targets
-            // outside the same paid Runtime and deadline.
             let eligible = tasks.refitting(&rt.borrow().slots);
 
             let bonus = refit_scheduler.extra_polls(eligible, REFIT_QUANTUM);
@@ -956,7 +941,6 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
                     continue;
                 }
 
-                // Do not confuse a slow one-vector admission cursor with exhaustion.
                 if !state.exhausted {
                     continue;
                 }

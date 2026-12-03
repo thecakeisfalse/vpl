@@ -116,7 +116,6 @@ fn check_learning(language: Language, hybrid: bool) {
     let mut actual_mq = 0;
     let mut queried_symbols = 0;
 
-    // No roles, positive examples or evaluation words are passed into training.
     let result = learner
         .learn_indices(
             language.alphabet_size(),
@@ -169,8 +168,6 @@ fn check_learning(language: Language, hybrid: bool) {
 
     short_words(language.alphabet_size(), &mut Vec::new(), &mut check);
 
-    // These words are generated after training. Words above the query length
-    // limit guarantee coverage outside the paid transcript for both labels.
     for word in language.extrapolation_words(config.word) {
         check(&word);
     }

@@ -15,7 +15,6 @@ use crate::Error;
 use crate::words::join;
 use std::collections::{BTreeMap, BTreeSet};
 
-// Per-round discovery slices; unchanged heuristic policy.
 const INITIAL_CONTEXT_WINDOW: usize = 272;
 const CONTEXT_WINDOW_GROWTH: usize = 48;
 const MINIMIZATION_QUERIES: usize = 240;
@@ -65,8 +64,6 @@ struct Context {
     left: Vec<usize>,
     right: Vec<usize>,
 
-    // Kept in discovery order; select_fillers gives short and long witnesses
-    // independent slots, so a minimal filler cannot erase its own constructor.
     fillers: Vec<Vec<usize>>,
 }
 
@@ -157,8 +154,6 @@ pub fn discover(
     if seed_positives != 0 {
         search.add_fragment(Vec::new());
 
-        // Singletons from every verified seed get admission before longer
-        // fragments. Their ordering follows evidence, never numeric ID order.
         for seed in search.positives.clone() {
             for symbol in seed {
                 search.add_fragment(vec![symbol]);
@@ -170,14 +165,12 @@ pub fn discover(
                 break;
             }
 
-            // Reserve room for contexts learned from new, shorter positives.
             let context_limit =
                 (INITIAL_CONTEXT_WINDOW + round * CONTEXT_WINDOW_GROWTH).min(MAX_CONTEXTS);
 
             search.extract(context_limit, round);
             search.minimize(MINIMIZATION_QUERIES)?;
 
-            // New short positives must contribute decompositions immediately.
             search.extract(context_limit, round);
             search.substitute(SUBSTITUTION_QUERIES)?;
             search.recurse(RECURSION_QUERIES)?;
@@ -237,8 +230,6 @@ impl<F: FnMut(&[usize]) -> Result<bool, Error>> Search<F> {
         let sources = self.sources.clone();
         let plans: Vec<_> = sources.iter().map(|w| spans(w.len(), SPAN_LIMIT)).collect();
 
-        // Breadth first across sources: a long first seed cannot consume the
-        // context bank before another seed gets its first decomposition.
         for depth in 0..SPAN_LIMIT {
             for offset in 0..sources.len() {
                 let source = (offset + round) % sources.len();
@@ -253,7 +244,6 @@ impl<F: FnMut(&[usize]) -> Result<bool, Error>> Search<F> {
                 let key = (word[..start].to_vec(), word[end..].to_vec());
 
                 if key.0.is_empty() && key.1.is_empty() {
-                    // Standalone positives already enter the fragment bank.
                     continue;
                 }
 
@@ -277,8 +267,6 @@ impl<F: FnMut(&[usize]) -> Result<bool, Error>> Search<F> {
         let initial_queries = self.queries;
         let mut work = 0;
 
-        // Snapshot the source set for this stage. Newly discovered sources get
-        // their first turn in the next stage, keeping proposal storage bounded.
         let plans: Vec<_> = self
             .sources
             .iter()
@@ -291,8 +279,6 @@ impl<F: FnMut(&[usize]) -> Result<bool, Error>> Search<F> {
             .filter(|(id, plan)| self.deletion_cursors[*id] < plan.len())
             .count();
 
-        // Cursors survive rounds. Every source gets a turn before one source
-        // receives another deletion attempt, including newly accepted words.
         while unfinished != 0
             && self.queries - initial_queries < quota
             && self.queries < MAX_QUERIES
@@ -336,7 +322,6 @@ impl<F: FnMut(&[usize]) -> Result<bool, Error>> Search<F> {
         let initial_queries = self.queries;
         let mut order: Vec<_> = (0..self.fragments.len()).collect();
 
-        // Stable sorting preserves admission order among equal-length fillers.
         order.sort_by_key(|&id| self.fragments[id].len());
 
         for _ in 0..MAX_PROPOSALS_PER_STAGE {
@@ -350,8 +335,6 @@ impl<F: FnMut(&[usize]) -> Result<bool, Error>> Search<F> {
 
             let id = cursor % self.contexts.len();
 
-            // A diagonal product gives every context short fillers first and
-            // reaches distinct layers, rather than exhausting one full row.
             let wave = cursor / self.contexts.len();
             let f = order[wave % order.len()];
             let filler = self.fragments[f].clone();
@@ -371,16 +354,12 @@ impl<F: FnMut(&[usize]) -> Result<bool, Error>> Search<F> {
     fn recurse(&mut self, quota: usize) -> Result<(), Error> {
         let initial_queries = self.queries;
 
-        // Store constructor descriptions, never a full Cartesian product of
-        // long candidate words. Instantiate only the next scheduled proposal.
         let mut plans = Vec::new();
 
         for context in &self.contexts {
             let fillers = select_fillers(&context.fillers, FILLER_LIMIT);
             let mut constructors = Vec::new();
 
-            // Infer local constructors *inside a shared empirical type*.
-            // This preserves the ability to recurse non-standalone fragments.
             for small in &fillers {
                 for large in &fillers {
                     if large.len() <= small.len() {
@@ -429,8 +408,6 @@ impl<F: FnMut(&[usize]) -> Result<bool, Error>> Search<F> {
             let id = cursor % plans.len();
             let depth = cursor / plans.len();
 
-            // Plans are rebuilt from new evidence each round. Modulo lets a
-            // newly admitted short constructor get a turn on the next pass.
             let (fillers, constructors) = &plans[id];
             let Some(filler) = recursive_proposal(fillers, constructors, depth) else {
                 continue;
@@ -467,7 +444,6 @@ fn recursive_proposal(
     let cursor = cursor % (repeated + mixed);
 
     if cursor < repeated {
-        // Breadth first by nesting depth, with short and long seed witnesses.
         let depth = 1 + cursor / (constructors.len() * seeds);
         let wrapper = &constructors[(cursor / seeds) % constructors.len()];
         let mut inner = fillers[cursor % seeds].clone();
@@ -478,7 +454,6 @@ fn recursive_proposal(
 
         Some(inner)
     } else {
-        // Compose different locally witnessed constructors as well as powers.
         let cursor = cursor - repeated;
         let seed = &fillers[cursor % mixed_seeds];
         let first = &constructors[(cursor / mixed_seeds) % mixed_width];
@@ -489,8 +464,6 @@ fn recursive_proposal(
     }
 }
 
-// Interleave shortest and longest witnesses. A single shortest representative
-// would destroy the evidence needed to infer a recursive local constructor.
 fn select_fillers(fillers: &[Vec<usize>], limit: usize) -> Vec<Vec<usize>> {
     let mut order: Vec<_> = (0..fillers.len()).collect();
 
@@ -515,8 +488,6 @@ fn select_fillers(fillers: &[Vec<usize>], limit: usize) -> Vec<Vec<usize>> {
 
 fn occurrence_starts(large: &[usize], small: &[usize]) -> Vec<usize> {
     if small.is_empty() {
-        // Bound empty-word decompositions while representing both directions
-        // of concatenation and a possible two-sided nesting constructor.
         let mut positions = vec![0, large.len(), large.len() / 2];
         positions.sort_unstable();
         positions.dedup();
@@ -531,8 +502,6 @@ fn occurrence_starts(large: &[usize], small: &[usize]) -> Vec<usize> {
         .collect()
 }
 
-// Bounded, spread-out decompositions: whole, empty, singleton, almost whole,
-// then progressively inward lengths. Starts cover both edges and the middle.
 fn spans(len: usize, cap: usize) -> Vec<(usize, usize)> {
     let mut lengths = vec![len, 0];
 
@@ -551,7 +520,6 @@ fn spans(len: usize, cap: usize) -> Vec<(usize, usize)> {
     for size in lengths {
         let last = len - size;
 
-        // Include increasingly fine positions after the first five anchors.
         let starts = [0, last, last / 2, last / 4, last * 3 / 4];
 
         for start in starts {

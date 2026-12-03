@@ -11,8 +11,6 @@ use kernel::{Kernel, Role};
 
 use std::collections::{BTreeMap, BTreeSet};
 
-// Sampling policy and role-assignment ranking weights. These are heuristic scores,
-// not probabilities or mathematical bounds.
 const PREFIX_WORD_LIMIT: usize = 1024;
 const PREFIX_SYMBOL_LIMIT: usize = 4096;
 const PREFIX_SAMPLE_LIMIT: usize = 32;
@@ -106,8 +104,6 @@ pub fn propose_with_kernel(
         }
     }
 
-    // Include observed hinted symbols before trimming. All other tie ordering
-    // follows first appearance, so numeric token IDs have no semantic role.
     symbols.sort_by_key(|&a| {
         (
             std::cmp::Reverse(hints.iter().any(|h| h.call == a || h.return_ == a)),
@@ -159,8 +155,6 @@ pub fn propose_with_kernel(
                     continue;
                 }
 
-                // Two-vs-two relations are allowed, but ordinary pairs get
-                // priority over aggregate coincidences in a capped search.
                 let hint = hints
                     .iter()
                     .filter(|h| {
@@ -208,9 +202,6 @@ pub fn propose_with_kernel(
         }
     }
 
-    // Crossing independently matched intervals expose many spurious equal-
-    // count pairs (e.g. recurring atoms in incomparable syntactic positions).
-    // These are a structural penalty/filter, not an impossibility theorem.
     let mut crossing = vec![vec![0usize; relations.len()]; relations.len()];
 
     for i in 0..relations.len() {
@@ -293,9 +284,6 @@ pub fn propose_with_kernel(
                     continue;
                 }
 
-                // Disjoint balanced relations compose automatically. Shared
-                // symbol relations additionally need this sampled prefix test;
-                // every final output receives the full positive audit below.
                 if !prefix_sample
                     .iter()
                     .all(|word| kernel.balanced(word, &roles))
@@ -326,8 +314,6 @@ pub fn propose_with_kernel(
         pool.extend(beam);
     }
 
-    // Explicit individual alternatives survive even when a high-scoring beam
-    // prefers a different, conflicting call/return assignment for that token.
     for &id in &order {
         if let Some(roles) = extend(&zero, &relations[id]) {
             pool.push(Candidate {
@@ -362,8 +348,6 @@ pub fn propose_with_kernel(
         }
     }
 
-    // Hashes only accelerate proposal formation. Exact full-word checks make
-    // collisions, sampling, and shared-symbol count coincidences harmless.
     pool = diverse(pool, MAX_CANDIDATES * DIVERSITY_POOL_FACTOR);
     pool.retain(|candidate| {
         candidate.roles != zero
@@ -530,8 +514,6 @@ fn diverse(mut candidates: Vec<Candidate>, limit: usize) -> Vec<Candidate> {
     let mut output: Vec<_> = candidates.drain(..leading).collect();
 
     while output.len() < limit && !candidates.is_empty() {
-        // The loop requires a nonempty candidate list; this read-only scan
-        // examines every entry, so max_by_key always returns Some.
         let best = candidates
             .iter()
             .enumerate()

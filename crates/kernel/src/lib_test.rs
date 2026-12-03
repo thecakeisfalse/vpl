@@ -92,7 +92,6 @@ fn gf2_inverses_agree_with_independent_products_for_all_small_matrices() {
                 .map(|i| (code >> (i * dimension)) & mask)
                 .collect();
 
-            // Direct column parity is independent of the packed implementation.
             for bits in 0..1u64 << dimension {
                 let mut expected = 0;
 

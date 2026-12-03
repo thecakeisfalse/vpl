@@ -49,8 +49,6 @@ fn constraints(
     kind: ConstraintKind,
     out: &mut BTreeSet<Vec<i128>>,
 ) {
-    // Every coefficient sum is at most an actual Vec length (usize), hence
-    // strictly within i128 on the supported <=64-bit Rust targets.
     let mut counts = vec![0i128; a];
 
     if kind == ConstraintKind::Suffix {
@@ -322,9 +320,6 @@ impl<'k, K: Kernel> Database<'k, K> {
                 cs.push((u, v));
             }
 
-            // Rows have no coefficients outside their declared component. Once
-            // all components cover the matrix, their invertibility proves that
-            // of the block-diagonal certificate; no full-matrix inversion is needed.
             inv(self.kernel, &matrix).map_err(|source| Failure::InvariantContext {
                 operation: "invalid rank certificate",
                 source: source.into(),
@@ -599,8 +594,6 @@ impl<'k, K: Kernel> Database<'k, K> {
 
     /// Estimate initialized certificate payload, excluding allocator and process overhead.
     pub fn payload_bytes(&self) -> usize {
-        // Logical initialized payload only; allocator/capacity/process RSS are
-        // separate. Include both guard vectors and duplicated raw grid strings.
         self.blocks
             .iter()
             .map(|b| {

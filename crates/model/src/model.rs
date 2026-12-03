@@ -275,8 +275,6 @@ impl<'k, K: Kernel> Model<'k, K> {
 
     /// Serialize the model data as JSON.
     pub fn to_json(&self) -> String {
-        // Every data field is an integer, enum or sequence; this String writer
-        // cannot fail on these values and performs no external I/O.
         serde_json::to_string(self).expect("model fields are serializable")
     }
 }

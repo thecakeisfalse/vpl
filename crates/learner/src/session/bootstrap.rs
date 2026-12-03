@@ -5,7 +5,6 @@ use crate::run_error::{RunError, StopReason};
 use crate::session::{Shared, charge};
 use kernel::Kernel;
 
-// Charge/check between bounded slices of externally supplied seed data.
 const SEED_VALIDATION_CHUNK: usize = 256;
 
 /// Initial words are proposals, never trusted labels or a visibility partition.
@@ -41,8 +40,6 @@ pub struct SeedReport {
 impl SeedReport {
     /// Serialize verified-seed and bootstrap diagnostics.
     pub fn json(&self) -> String {
-        // Only integers, strings, options and valid JSON Values are serialized
-        // into a String, so there is no unsupported value or external writer.
         serde_json::to_string(self).expect("seed report fields are serializable")
     }
 }
@@ -54,7 +51,6 @@ pub(crate) fn seed_bootstrap<'k, K: Kernel>(
     report: &mut SeedReport,
 ) -> Result<Vec<usize>> {
     let result: Result<Vec<usize>> = (|| {
-        // Validate shape before any oracle call, with bounded chunks and paid polls.
         for (index, word) in seeds.iter().enumerate() {
             report.failure_index = Some(index);
             charge(rt)?;
@@ -76,8 +72,6 @@ pub(crate) fn seed_bootstrap<'k, K: Kernel>(
 
         report.failure_index = None;
 
-        // Query epsilon before the seeds. Its label
-        // need not be True and this physical MQ is part of the same global budget.
         charge(rt)?;
         rt.borrow_mut().observe(&[])?.finish()?;
 

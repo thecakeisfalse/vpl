@@ -28,7 +28,6 @@ impl Rational {
             denominator = denominator.checked_neg().ok_or(Error::ArithmeticLimit)?;
         }
 
-        // The gcd is at most the positive denominator, hence fits in i128.
         let divisor = gcd(numerator.unsigned_abs(), denominator as u128) as i128;
 
         Ok(Self {

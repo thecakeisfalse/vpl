@@ -179,8 +179,6 @@ mod rank_recovery_tests {
 
     #[test]
     fn previously_published_worker_refits_above_phase_ceiling_up_to_representation_cap() {
-        // Independent unary periodic languages, with explicit invertible rows.
-        // Includes a full 63-dimensional representation, no corpus/target input.
         for period in [2, 7, 32, 62] {
             let rt = periodic_runtime(period, 1);
             let mut task = Box::pin(recovery_worker(rt.clone(), 0, 1));
@@ -246,8 +244,6 @@ mod rank_recovery_tests {
             checked_revision = p.revision;
 
             if !refuted {
-                // The first publication accepts epsilon but misses one full
-                // period. This is a new physical MQ, not injected feedback.
                 assert_eq!(p.hyp.model.rank(), 2);
                 assert!(!p.hyp.accepts(&vec![0; period]));
                 assert!(

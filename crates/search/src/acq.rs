@@ -35,7 +35,6 @@ const BANK_LIMIT: usize = 8;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 struct Replacement {
     source: usize,
-    // Ordinal in the alphabet with the original symbol omitted.
     alternative: usize,
 }
 
@@ -100,7 +99,6 @@ impl MapCursor {
                 mut first,
                 mut second,
             } => {
-                // The second replacement is the inner loop; exhausted digits reset.
                 if second.advance(alternatives)? || first.advance(alternatives)? {
                     Self::Pair { first, second }
                 } else {

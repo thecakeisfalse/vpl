@@ -139,7 +139,6 @@ pub fn short_plan(
         result.stats.extra_anchors += 1;
     }
 
-    // Include singleton diversity as well: pair-only ranking misses atoms.
     let mut atoms: BTreeSet<_> = anchors.iter().flatten().copied().collect();
 
     for _ in result.stats.extra_anchors..EXTRA_ANCHORS {
@@ -194,8 +193,6 @@ pub fn short_plan(
     result.stats.short_word_limit = short_limit;
     result.stats.fallback_word_limit = fallback_limit;
 
-    // Round-robin, shortest-first factor scans bound cache lookups even for
-    // long anchors. An observed True factor supplies a witnessed context.
     let mut slots = vec![Vec::new(); anchors.len()];
     let mut spans = vec![(1usize, 0usize); anchors.len()];
     let mut contexts = Vec::new();
@@ -220,7 +217,6 @@ pub fn short_plan(
             if cached(&word[lo..hi]) == Some(true) {
                 slots[id].push((lo, hi));
 
-                // Identity contexts cannot make deeper recursive probes.
                 if width < word.len() && contexts.len() < CONTEXT_LIMIT {
                     let context = (word[..lo].to_vec(), word[hi..].to_vec());
                     if context_seen.insert(context.clone()) {
@@ -245,8 +241,6 @@ pub fn short_plan(
         }
     }
 
-    // Each cursor is one diagnostic proposal stream: deletion, insertion or
-    // paid-positive factor substitution. Streams get one turn per round.
     let mut streams: Vec<_> = (0..anchors.len())
         .flat_map(|anchor| {
             [Edit::Delete, Edit::Insert, Edit::Substitute].map(|kind| (anchor, kind, 0usize))
@@ -389,10 +383,6 @@ pub fn fallback_plan(
         return;
     };
 
-    // A small context grammar: witnessed L[_]R contexts become productions
-    // S -> L S R, with paid positives as terminal fragments. This is only an
-    // empirical proposal grammar; recursive fragments have NO inferred label.
-    // Every depth gets a quota, so shallow words cannot starve deeper probes.
     let mut seen: BTreeSet<_> = result.short.iter().map(|p| p.word.clone()).collect();
     let mut derived: BTreeSet<_> = anchors.iter().cloned().collect();
     let mut frontier = anchors.clone();
@@ -405,7 +395,6 @@ pub fn fallback_plan(
         let mut next = Vec::new();
         let mut emitted = 0;
 
-        // Diagonals distribute the bounded work across donors and contexts.
         for diagonal in 0..frontier
             .len()
             .saturating_add(contexts.len())
@@ -452,7 +441,6 @@ pub fn fallback_plan(
                 }
             }
 
-            // Reserve work for all remaining depths, even with many contexts.
             if result.stats.fallback_work >= depth * (FALLBACK_WORK / DEPTH_LIMIT)
                 || result.stats.fallback_work == FALLBACK_WORK
             {

@@ -23,8 +23,6 @@ fn all_words(n: usize, max: usize) -> Vec<Vec<usize>> {
     out
 }
 
-// Independent reference enumerates ALL functions on the alphabet, then bounds
-// the changed input symbols actually present. It does not use source tuples.
 fn reference(n: usize, w: &[usize]) -> BTreeSet<Vec<usize>> {
     fn maps(n: usize, w: &[usize], f: &mut Vec<usize>, out: &mut BTreeSet<Vec<usize>>) {
         if f.len() == n {

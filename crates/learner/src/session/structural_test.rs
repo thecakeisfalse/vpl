@@ -40,7 +40,7 @@ fn structural_candidates_must_fit_the_global_ledger_and_survive_later_probes() {
             .and_then(|observation| observation.finish())
             .unwrap()
     );
-    assert!(!checkpoint(&view, &Hyp::zero_with_kernel(1, &kernel::ExactKernel)).unwrap()); // label absent from the local table
+    assert!(!checkpoint(&view, &Hyp::zero_with_kernel(1, &kernel::ExactKernel)).unwrap());
 
     let roles = vec![Role::Internal];
 
@@ -60,7 +60,7 @@ fn structural_candidates_must_fit_the_global_ledger_and_survive_later_probes() {
 
     assert!(checkpoint(&view, &all).unwrap());
     assert!(ask(&view, &[0]).unwrap());
-    assert_eq!(r.borrow().stats.mq, 1); // shared paid cache
+    assert_eq!(r.borrow().stats.mq, 1);
     assert!(!ask(&view, &[]).unwrap());
     assert_eq!(r.borrow().stats.mq, 2);
     assert!(view.borrow().checkpoint.is_none());

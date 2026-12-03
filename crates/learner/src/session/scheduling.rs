@@ -10,8 +10,6 @@ pub(crate) fn next_ceiling(current: usize, cap: usize) -> Option<usize> {
 }
 
 pub(crate) fn recovery_slot_ceiling(revision: usize, branch_ceiling: usize, cap: usize) -> usize {
-    // revision is incremented only after a full paid-journal publication audit.
-    // The branch ceiling still applies to every never-published exploration.
     if revision > 0 { cap } else { branch_ceiling }
 }
 
@@ -21,9 +19,6 @@ pub(crate) struct RefitScheduler {
 }
 
 impl RefitScheduler {
-    // At most `quantum` bonus polls across all eligible slots in one round.
-    // Caller first polls every normal task once, then rechecks liveness and
-    // publication before each bonus poll. Cursor survives membership changes.
     pub(crate) fn extra_polls(&mut self, mut eligible: Vec<usize>, quantum: usize) -> Vec<usize> {
         eligible.sort_unstable();
         eligible.dedup();

@@ -41,7 +41,6 @@ fn native_models_and_unsat_agree_with_exhaustive_role_search() {
             minimum: 100,
             guard: guard(None, vec![], true),
         },
-        // Coefficients exceed i64 and must be represented exactly by the adapter.
         RoleBound {
             sort: 4,
             minimum: 1,
@@ -56,7 +55,6 @@ fn native_models_and_unsat_agree_with_exhaustive_role_search() {
             .into_iter()
             .flat_map(|x| Role::ALL.into_iter().map(move |y| vec![x, y]))
             .filter(|t| {
-                // Independent direct guard evaluation, including sort-wise maxima.
                 let delta = |role| match role {
                     Role::Internal => 0i128,
                     Role::Call => 1,

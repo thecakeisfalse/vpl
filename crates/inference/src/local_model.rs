@@ -14,7 +14,6 @@ use crate::{hypothesis::Hyp, membership::MembershipCache};
 use kernel::{Kernel, MAX_DIMENSION, Role};
 use std::collections::{BTreeMap, BTreeSet};
 
-// Proposal scheduling and coverage windows, independent of representation bounds.
 const PROBES_PER_ROUND: usize = 8;
 const MUTATION_PROBES: usize = 4;
 const MUTATION_SEED_STRIDE: usize = 17;
@@ -122,7 +121,6 @@ pub fn search_with_kernel<'k, K: Kernel>(
             continue;
         }
 
-        // All controls use the same paid seed and same interior fragment.
         let Some(twice) = insert_pair(&word, lo, hi, 1, 1) else {
             continue;
         };
@@ -155,8 +153,6 @@ pub fn search_with_kernel<'k, K: Kernel>(
         }
     }
 
-    // Include new True controls when fitting local order. Thus an actively
-    // discovered true adjacency cannot be silently forgotten by the model.
     let positives = oracle.positives();
 
     let separators = separator_candidates(alphabet_size, &positives);
@@ -204,7 +200,6 @@ pub fn search_with_kernel<'k, K: Kernel>(
                             | Failure::Stopped(Limit::LocalHypTensorCellCap)
                     ) || matches!(reason, Failure::LocalDimensionLimit { .. }) =>
                 {
-                    // This candidate is outside the bounded local family.
                     continue;
                 }
                 Err(reason) => {
@@ -218,9 +213,6 @@ pub fn search_with_kernel<'k, K: Kernel>(
         }
     }
 
-    // Mutations and graph walks are proposals only. Query each candidate's
-    // predicted positives; no model gets to label its own generated examples.
-    // Round-robin ordering prevents the first candidate using the whole budget.
     for round in 0..VALIDATION_ROUNDS {
         if models.is_empty() || oracle.queries() >= MAX_QUERIES {
             break;
@@ -255,14 +247,11 @@ pub fn search_with_kernel<'k, K: Kernel>(
 
         let before = models.len();
 
-        // Earlier evidence was checked at admission/previous rounds. Only
-        // new rows need rechecking here; the final audit still checks all rows.
         models
             .retain(|(model, _)| oracle.agrees_since(admitted_through, |word| model.accepts(word)));
         rejected += before - models.len();
     }
 
-    // This final admission deliberately uses the original exported evaluator.
     models.retain(|(model, _)| oracle.agrees_since(0, |word| model.accepts(word)));
     let queries = oracle.queries();
 
@@ -313,9 +302,6 @@ fn pair_anchors(positives: &[Vec<usize>]) -> Vec<(Vec<usize>, usize, usize)> {
         }
     }
 
-    // A one-pair balanced projection is a useful *priority*, never a role
-    // certificate. It reaches distant matching delimiters before short-span
-    // enumeration is consumed by many ordinary neighboring token types.
     let mut priority = Vec::new();
     let mut priority_work = 0;
 
@@ -381,8 +367,6 @@ fn pair_anchors(positives: &[Vec<usize>]) -> Vec<(Vec<usize>, usize, usize)> {
 
     let mut work = 0;
 
-    // Interleave span width, source, and position. Several distinct interiors
-    // per symbol pair are retained because a failed pump may be context-local.
     for width in 1..MAX_WORD {
         for word in &sources {
             for lo in 0..word.len().saturating_sub(width) {
@@ -433,7 +417,6 @@ fn propose_roles(
             }
         }
 
-        // Balanced evidence fit first; among ties retain more tested structure.
         next.sort_by_key(|roles| {
             (
                 positives
@@ -484,9 +467,6 @@ fn separator_candidates(alphabet: usize, positives: &[Vec<usize>]) -> Vec<usize>
         }
     }
 
-    // Frequency and diverse immediate neighbors nominate possible separators;
-    // this is a proposal, not a declaration that the token is grammatical
-    // whitespace. Competing no-separator models and paid admission remain.
     let mut candidates: Vec<_> = (0..alphabet)
         .filter(|&a| {
             counts[a] >= 2
@@ -513,8 +493,6 @@ struct Local {
 
 impl Local {
     fn from_positives(alphabet: usize, positives: &[Vec<usize>], separator: Option<usize>) -> Self {
-        // Token state a+1; zero is beginning-of-word. Missing transitions have
-        // zero vector, a shared rejecting sink outside the explicit basis.
         let mut edges = vec![vec![false; alphabet]; alphabet + 1];
         let mut raw_ends = vec![false; alphabet + 1];
         let mut projected = vec![vec![false; alphabet]; alphabet + 1];
@@ -538,10 +516,6 @@ impl Local {
             projected_ends[informative] = true;
         }
 
-        // State=(last informative token, actual last token). Separator steps
-        // retain informative memory, but actual adjacency still governs their
-        // placement and multiplicity. Reachability bounds this to 2|Σ|+1 for
-        // one separator, before genuine DFA quotient minimization.
         let mut states = vec![(0, 0)];
         let mut index = BTreeMap::new();
 
@@ -668,9 +642,6 @@ impl Local {
             }
         }
 
-        // A module only needs DFA quotient states reachable from its own
-        // single entry under internal steps and completed child calls. Compute
-        // this mutual fixed point before allocating a basis for every module.
         let modules: Vec<_> = std::iter::once(0)
             .chain(
                 roles
@@ -847,7 +818,6 @@ impl Local {
                     .map(|&state| u64::from(self.ends[state]))
                     .collect(),
                 Op::U(s) => vec![0; basis[s].len()],
-                // F_body has dimension zero: unfinished calls reject.
                 Op::K(_, _) => Vec::new(),
                 Op::Hole => return Err(Failure::UnexpectedHoleInCanonicalSignature.into()),
             };
@@ -902,8 +872,6 @@ impl Local {
             random ^= random >> 7;
             random ^= random << 17;
 
-            // Once the target length is reached, prefer an observed return;
-            // this is a generic stack-completion heuristic, not a grammar.
             let closing: Vec<_> = next
                 .iter()
                 .copied()

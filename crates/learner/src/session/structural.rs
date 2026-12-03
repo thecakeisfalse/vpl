@@ -1,10 +1,8 @@
-use crate::run_error::{RunError, StopReason};
-use kernel::Kernel;
-// The structural arm has its own observation-table working set. Every label
-// goes through the same globally bounded DSC Runtime, including cache hits.
 use crate::run_error::Result;
+use crate::run_error::{RunError, StopReason};
 use crate::{config::Limits, session::bootstrap::SeedReport, session::charge};
 use inference::hypothesis::Hyp;
+use kernel::Kernel;
 use search::advance_word;
 use std::{
     cell::RefCell,
@@ -13,7 +11,6 @@ use std::{
     time::Duration,
 };
 
-// Bounded checkpoints and search windows; these are heuristic policy values.
 const AUDIT_CHECK_INTERVAL: usize = 256;
 const CHALLENGE_WORD_LIMIT: usize = 64;
 const CHALLENGE_SOURCE_LIMIT: usize = 96;
@@ -94,7 +91,6 @@ fn ask<'k, K: Kernel>(rt: &Shared<'_, 'k, K>, word: &[usize]) -> Result<bool> {
         view.checkpoint = None;
     }
 
-    // This local budget counts imported observations, including global cache hits.
     view.raw.insert(word.to_vec(), actual);
     view.mq += 1;
 
@@ -173,7 +169,6 @@ fn challenge<'k, K: Kernel>(
         }
     }
 
-    // A reproducible xorshift sequence samples nonadjacent seed pairs. The choices use only supplied strings and lengths.
     let mut cursor = 0x08e3_3d91_039d_u64;
 
     let mut draw = |n: usize| {
@@ -241,7 +236,6 @@ fn bootstrap_candidate<'k, K: Kernel>(
     let mut accepted = None;
 
     for h in local.hypotheses {
-        // Earlier challenge queries may have refuted another local candidate.
         if rt.borrow_mut().publication_audit(&h)?.is_some() {
             continue;
         }
@@ -257,7 +251,6 @@ fn bootstrap_candidate<'k, K: Kernel>(
             break;
         }
 
-        // Never fit a provisional partition contradicted by a paid positive.
         if rt
             .borrow()
             .positives
@@ -394,13 +387,11 @@ fn refit_factor<'k, K: Kernel>(
         }
     }
 
-    // Keep an explicit working set. Every final fit is checked on the larger
-    // paid ledger, and each disagreement is added before it can be returned.
     let mut working: BTreeMap<_, _> = base_labels.iter().cloned().collect();
 
     for w in seeds {
         working.insert(w.clone(), true);
-    } // already bootstrap-verified
+    }
 
     for roles in assignments {
         if positives.iter().any(|w| !backend.balanced(w, &roles)) {
@@ -464,7 +455,6 @@ fn select_frontier(seeds: &[Vec<usize>], corrections: &[(Vec<usize>, bool)]) -> 
     let mut selected = Vec::new();
 
     while selected.len() < FRONTIER_LIMIT && !pool.is_empty() {
-        // The loop requires a nonempty pool, so 0..pool.len() has a maximum.
         let id = (0..pool.len())
             .max_by_key(|&i| {
                 (
@@ -484,8 +474,6 @@ fn select_frontier(seeds: &[Vec<usize>], corrections: &[(Vec<usize>, bool)]) -> 
     selected
 }
 
-// Select a bounded, spread-out sample of real positives in discovery order.
-// The first word is retained even when a long run produces many similar words.
 fn discovery_anchors<'k, K: Kernel>(
     rt: &Shared<'_, 'k, K>,
     existing: &[Vec<usize>],
@@ -521,8 +509,6 @@ fn find_anchors<'k, K: Kernel>(rt: &Shared<'_, 'k, K>, alphabet: usize) -> Resul
     let limits = rt.borrow().limits.clone();
     let mut word = Vec::new();
 
-    // Before the first positive, shortlex needs no model or external examples.
-    // After that, also cover short words with different atoms before fitting.
     let mut first = None;
     let extra = (2 * alphabet * alphabet).min(limits.mq / DISCOVERY_MQ_DIVISOR);
 
@@ -549,8 +535,6 @@ fn find_anchors<'k, K: Kernel>(rt: &Shared<'_, 'k, K>, alphabet: usize) -> Resul
         return Err(RunError::Stopped(StopReason::NoPositiveWithinBudget));
     }
 
-    // Insert arbitrary alphabet atoms and test all one-pair enclosures, so
-    // punctuation absent from a first positive can still enter an anchor.
     let allowance =
         (limits.mq.saturating_sub(rt.borrow().mq) / DISCOVERY_MQ_DIVISOR).min(ANCHOR_MQ_CAP);
     let mut remaining = allowance;
@@ -683,7 +667,6 @@ fn search_structure<'k, K: Kernel>(
                 (r.mq, (r.limits.mq - r.mq) / 2)
             };
 
-            // Leave room for refitting when the shared global budget is small.
             let evidence = search::substitution_grammar::search_adaptive_with_kernel(
                 alphabet,
                 &anchors,
@@ -834,8 +817,6 @@ pub(crate) fn recover<'k, K: Kernel>(
         checkpoint: None,
     }));
 
-    // Seeds have already been checked by DSC. Initialize this arm's table
-    // using paid cache reads, in the same order as a fresh structural learner.
     ask(&rt, &[])?;
 
     for word in seeds {

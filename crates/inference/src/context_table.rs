@@ -114,7 +114,6 @@ fn term_tree(roles: &[Role], w: &[usize]) -> Option<(Vec<Term>, usize)> {
     stack.is_empty().then_some((nodes, current))
 }
 
-// None is a unique hole marker. Every term has exactly one tree occurrence.
 fn render(nodes: &[Term], id: usize, hole: Option<usize>, out: &mut Vec<Option<usize>>) {
     if hole == Some(id) {
         out.push(None);
@@ -251,8 +250,6 @@ impl<'k, K: Kernel, F: FnMut(&[usize]) -> Result<bool, Error>> Table<'k, K, F> {
     }
 
     fn row(&mut self, s: usize, word: &[usize]) -> Result<Row, Error> {
-        // Contexts are append-only for the lifetime of this Table. Store only
-        // actual completed bool observations, indexed by that immutable prefix.
         let cache = self
             .row_prefixes
             .as_mut()
@@ -274,8 +271,6 @@ impl<'k, K: Kernel, F: FnMut(&[usize]) -> Result<bool, Error>> Table<'k, K, F> {
             row.push(self.oracle.ask(query)?);
         }
 
-        // A failed suffix query never stores a guessed/partial bool. Previously
-        // paid labels remain in the local cache and the caller's paid journal.
         if cache.contains_key(&key) || cache.len() < MAX_ROW_PREFIXES {
             cache.insert(key, row.clone());
         }
@@ -309,7 +304,7 @@ impl<'k, K: Kernel, F: FnMut(&[usize]) -> Result<bool, Error>> Table<'k, K, F> {
 
     fn representatives(&mut self) -> Result<Vec<Vec<(Row, Word)>>, Error> {
         let mut reps = vec![vec![]; self.roles.len() + 1];
-        let mut states = 1; // one-dimensional F_root in addition to all B_s.
+        let mut states = 1;
 
         for s in self.modules.clone() {
             let row = self.row(s, &[])?;
@@ -325,16 +320,9 @@ impl<'k, K: Kernel, F: FnMut(&[usize]) -> Result<bool, Error>> Table<'k, K, F> {
             }
         }
 
-        // Canonical constructor witnesses ONLY, in append order. Arbitrary
-        // observed access words must not become reps: without global table
-        // consistency their computed H state can differ from their row. These
-        // witnesses inductively evaluate to their assigned one-hot state, so
-        // every CE substitution below really preserves the computed state.
         loop {
             let mut added = false;
 
-            // Use non-short-circuit accumulation: every canonical candidate is
-            // checked even when an earlier candidate already extended the basis.
             for s in self.modules.clone() {
                 for (_, parent) in reps[s].clone() {
                     for a in 0..self.roles.len() {
@@ -453,7 +441,6 @@ impl<'k, K: Kernel, F: FnMut(&[usize]) -> Result<bool, Error>> Table<'k, K, F> {
                         values.push(u64::from(self.oracle.ask(x.clone())?));
                     }
                 }
-                // Zero bottom-return tensor, no nonroot F sorts: pending reject.
                 _ => values.resize(size, 0),
             }
 
@@ -531,8 +518,6 @@ impl<'k, K: Kernel, F: FnMut(&[usize]) -> Result<bool, Error>> Table<'k, K, F> {
 
             if state == 0 {
                 if current_label {
-                    // This positive enclosing context restores an all-false
-                    // pruned state. No fabricated representative for zero.
                     let candidate = (nodes[id].s, term, context, None);
 
                     if best.as_ref().is_none_or(|b| {
@@ -572,9 +557,6 @@ impl<'k, K: Kernel, F: FnMut(&[usize]) -> Result<bool, Error>> Table<'k, K, F> {
 
         let (s, term, context, representative) = best.ok_or(Failure::TableCeTelescopeNoWitness)?;
 
-        // Check the strict-progress premise against actual cached membership
-        // rows/whole labels before accepting the split. No inferred label is
-        // substituted for a paid observation, including the zero-state case.
         let row = self.row(s, &term)?;
         let actual = self.oracle.ask(joined(&context.0, &term, &context.1))?;
 
@@ -604,7 +586,6 @@ impl<'k, K: Kernel, F: FnMut(&[usize]) -> Result<bool, Error>> Table<'k, K, F> {
                 continue;
             };
 
-            // Includes ALL fresh labels, not just the original seed records.
             let discrepancy = self
                 .oracle
                 .cache
@@ -639,8 +620,6 @@ fn seed_sources(mut words: Vec<Word>) -> Vec<Word> {
     let mut pairs = BTreeSet::new();
 
     while !words.is_empty() && selected.len() < SEED_SOURCE_LIMIT {
-        // The shortest word exposing any unseen atom/adjacency gets priority;
-        // IDs remain opaque. This is coverage priority, never a grammar claim.
         let i = words
             .iter()
             .position(|w| {
@@ -740,8 +719,6 @@ pub fn fit_with_kernel<'k, K: Kernel>(
             return Err(Failure::Stopped(Limit::TableNoPaidPositive).into());
         }
 
-        // Round-robin source decompositions so short/diverse seeds get a turn
-        // before any single long seed exhausts all supplemental contexts.
         let plans: Vec<_> = positives
             .iter()
             .map(|w| {

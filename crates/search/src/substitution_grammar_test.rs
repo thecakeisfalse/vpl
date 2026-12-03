@@ -246,8 +246,6 @@ fn multi_hole_interleaves_early_simultaneous_compounds_with_terminal_stream() {
         .map(|cursor| multi_hole(cursor, &seeds, &factors, &classes, &terminals, &banks))
         .collect();
 
-    // Every seed gets a compound turn after one sweep of terminal turns,
-    // even though every position also has available terminal alternatives.
     assert_eq!(proposals[seeds.len()], Some(vec![29, 31, 37, 41, 13]));
     assert_eq!(proposals[seeds.len() + 1], Some(vec![43, 47, 37, 41, 7]));
     assert_eq!(
@@ -255,7 +253,6 @@ fn multi_hole_interleaves_early_simultaneous_compounds_with_terminal_stream() {
         Some(vec![29, 31, 37, 41, 43, 47])
     );
 
-    // The first four legacy turns for seed zero retain their exact order.
     for (turn, expected) in [
         vec![7, 19, 13],
         vec![7, 19, 13],

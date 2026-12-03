@@ -53,7 +53,6 @@ impl<'k, K: Kernel> Hyp<'k, K> {
     /// # Panics
     /// Panics if the alphabet exceeds the checked-model representation contract.
     pub fn zero_with_kernel(alphabet_size: usize, kernel: &'k K) -> Self {
-        // LearningConfig validated the alphabet size before the run began.
         let model = Model::rejecting(kernel, alphabet_size)
             .expect("the learner alphabet was validated before construction");
 
@@ -68,7 +67,6 @@ impl<'k, K: Kernel> Hyp<'k, K> {
     /// Panics if the operation or operand coefficients violate the checked-model contract.
     /// Use the model evaluator directly for fallible validation of untrusted operands.
     pub fn apply(&self, op: Op, left: u64, right: u64) -> u64 {
-        // Arena typing and coefficient construction preserve the checked sorts.
         self.model
             .evaluate(op, left, right)
             .expect("learner operations and operands obey the model signature")
@@ -79,7 +77,6 @@ impl<'k, K: Kernel> Hyp<'k, K> {
     /// # Panics
     /// Panics for an out-of-alphabet symbol. Use the model predictor for fallible input validation.
     pub fn accepts(&self, word: &[usize]) -> bool {
-        // Learning queries and generated words have already passed alphabet checks.
         self.model
             .accepts_indices(word)
             .expect("learner words use the validated alphabet")

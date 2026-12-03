@@ -4,7 +4,6 @@ use crate::{Error, Result};
 use kernel::{MAX_ALPHABET_SIZE, MAX_DIMENSION};
 use std::time::Duration;
 
-// Default admission cap; independent of the number of simultaneously live workers.
 const AUTOMATIC_WORKER_CAP: usize = 729;
 
 /// Policy for the additional branch restricted by balanced positive evidence.

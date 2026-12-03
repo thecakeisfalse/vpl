@@ -28,8 +28,6 @@ fn invalid_model_preserves_paid_labels_and_acquisition_diagnostics() {
         ..tiny_config()
     };
 
-    // Exercise an incorrect alphabet and a model that disagrees with a paid
-    // label. Rejected publication must preserve the original outcome.
     for label in [false, true] {
         let mut calls = 0;
 

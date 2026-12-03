@@ -115,7 +115,6 @@ impl AdaptiveSource {
                 self.stats.fresh_true += usize::from(receipt.label && fresh);
                 self.stats.withdrawals += receipt.withdrawals;
 
-                // A served label is committed even when its completion carries a late stop.
                 self.actor.commit(id).map_err(acquisition_error)?;
                 receipt.finish()?;
 

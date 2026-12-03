@@ -85,7 +85,6 @@ impl CountConstraints {
             *x = x.div(q)?;
         }
 
-        // Commit the new RREF only after all checked operations succeed.
         let mut next = self.rows.clone();
 
         for (_, row) in &mut next {

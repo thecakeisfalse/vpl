@@ -152,9 +152,6 @@ impl<K: Kernel> Model<'_, K> {
     }
 }
 
-// The functional is phi(x) = dot(g(x), final), where g is the continuation
-// map retained by Model::predict. Keeping phi instead of the full map is exact:
-// call composes phi with K(prefix,-), and return restores the caller's phi.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Control {
     module: usize,
@@ -263,8 +260,6 @@ impl<K: Kernel> Expansion<'_, '_, K> {
         control: Control,
         stack: StackAction,
     ) -> std::result::Result<(), ExportError> {
-        // All operations are multilinear. A zero prefix, including after any
-        // future call/return folding, rejects every continuation. Omit its edge.
         if control.prefix == 0 {
             return Ok(());
         }

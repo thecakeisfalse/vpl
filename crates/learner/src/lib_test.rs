@@ -98,8 +98,6 @@ struct KernelCalls {
     counts: std::cell::Cell<usize>,
 }
 
-// A small independent fixture: inverses use exhaustive images rather than the
-// production elimination algorithm. Count-space creation deliberately fails.
 #[derive(Debug)]
 struct ScriptedKernel<'a> {
     calls: &'a KernelCalls,

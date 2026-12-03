@@ -9,7 +9,6 @@ use kernel::{Kernel, PACKED_BITS};
 use model::Model;
 use std::collections::{BTreeMap, BTreeSet};
 
-// Bounded proposal/admission work, separate from the packed-bit representation.
 const PLANNER_ALPHABET_LIMIT: usize = 128;
 const COUNTEREXAMPLE_LIMIT: usize = 8192;
 const PRODUCTION_LIMIT: usize = 8192;
@@ -23,7 +22,6 @@ const NOVEL_TOKEN_CAP: usize = 16;
 const NOVEL_PAIR_CAP: usize = 24;
 const NEW_PHASE_BONUS: usize = 16;
 
-// Ranking weights: higher coverage, shorter and shallower derivations.
 const TOKEN_DIVERSITY_WEIGHT: i64 = 32;
 const PAIR_DIVERSITY_CAP: usize = 32;
 const PAIR_DIVERSITY_WEIGHT: i64 = 4;
@@ -235,7 +233,6 @@ impl<F: FnMut(&[usize]) -> Result<bool, Error>> Oracle<F> {
                         self.fp_count += 1;
                     }
 
-                    // Bound CE bookkeeping independently of the complete paid ledger.
                     if self.ces.len() < COUNTEREXAMPLE_LIMIT {
                         self.ces.push((id, phase));
                     }
@@ -312,7 +309,6 @@ pub fn search_adaptive_with_kernel<K: Kernel>(
     let mut context_index = BTreeMap::new();
     let mut catalog_complete = true;
 
-    // Carried columns get priority, but all their cells are queried again.
     for context in basis
         .contexts
         .iter()
@@ -407,12 +403,10 @@ pub fn search_adaptive_with_kernel<K: Kernel>(
         }
     }
 
-    if originals.len() < seeds.iter().collect::<BTreeSet<_>>().len() {
-        // False seeds are intentionally excluded; an interrupted seed scan is
-        // incomplete, while ordinary rejected seeds do not become evidence.
-        if oracle.total() >= oracle.cap || oracle.error.is_some() {
-            catalog_complete = false;
-        }
+    if originals.len() < seeds.iter().collect::<BTreeSet<_>>().len()
+        && (oracle.total() >= oracle.cap || oracle.error.is_some())
+    {
+        catalog_complete = false;
     }
 
     let width = contexts.len().div_ceil(PACKED_BITS);
@@ -424,8 +418,6 @@ pub fn search_adaptive_with_kernel<K: Kernel>(
     let mut matrix_work = 0;
     let context_step = coprime_step(contexts.len(), kernel);
 
-    // Interleave old and fresh columns so a large retained basis cannot spend
-    // the entire matrix allowance before any new context is explored.
     let mut pending = Vec::new();
     let carried = basis.contexts.len();
 
@@ -444,8 +436,6 @@ pub fn search_adaptive_with_kernel<K: Kernel>(
     let mut retained = Vec::new();
 
     'matrix: while !pending.is_empty() && tested_columns < MAX_COLUMN_TRIALS {
-        // A bounded lookahead uses only labels already present in the paid
-        // ledger. Every fourth turn explores the next catalog column instead.
         let next = if tested_columns % COLUMN_ORDER_PERIOD == 0 {
             0
         } else {
@@ -460,8 +450,6 @@ pub fn search_adaptive_with_kernel<K: Kernel>(
             break;
         }
 
-        // Do not turn a normal quota boundary into a partially observed shared
-        // column. Cache lookup is read-only and never supplies a guessed label.
         let mut needed = 0;
 
         for factor in &factors {
@@ -517,8 +505,6 @@ pub fn search_adaptive_with_kernel<K: Kernel>(
 
             let split = signatures.len() > groups.iter().copied().max().map_or(0, |id| id + 1);
 
-            // Both labels of any discriminator, and every accepting cell,
-            // came through ask(). A carry-over never imports a guessed label.
             if split || labels.iter().any(|&(_, answer)| answer) {
                 retained.push((!split, contexts[context].clone()));
             }
@@ -545,8 +531,6 @@ pub fn search_adaptive_with_kernel<K: Kernel>(
     let mut classes = Vec::new();
 
     for (id, factor) in factors.iter().enumerate() {
-        // A missing shared cell never serves as equality evidence. Incomplete
-        // rows stay private even if their observed masks happen to match.
         let incomplete = tested_columns == 0
             || known[id]
                 .iter()
@@ -669,8 +653,6 @@ pub fn search_adaptive_with_kernel<K: Kernel>(
 
                 let (a, b) = diagonal_pair(wave);
 
-                // Alternate the canonical grid with frontier partners. This
-                // shares turns across rules and puts new derivations to work.
                 let i = if wave % COMPOSITION_ORDER_PERIOD == 0 {
                     canonical(&banks[rule.left])
                 } else if wave % 2 == 0 {
@@ -875,8 +857,6 @@ fn admit(
     } else {
         let shortest = canonical(bank);
 
-        // This arm has at least BANK_SIZE entries. BANK_SIZE is greater than
-        // one; excluding the single canonical entry leaves a nonempty scan.
         let worst = bank
             .iter()
             .enumerate()
@@ -930,9 +910,6 @@ fn multi_hole(
 
     let seed = &seeds[cursor % seeds.len()];
 
-    // Keep the terminal-only stream in its original order, interleaving a
-    // compound stream for each seed. Its first two-hole turn already uses
-    // length>1 fragments at both positions whenever their banks provide them.
     let serial = cursor / seeds.len();
     let compound = !serial.is_multiple_of(2);
     let serial = serial / 2;
@@ -964,8 +941,6 @@ fn multi_hole(
             Vec::new()
         };
 
-        // Full seed factors can enter banks first; shortest-first prevents
-        // oversized replacements from delaying the small compound frontier.
         compounds.sort_by_key(|word| word.len());
 
         let replacement = if !compounds.is_empty() {
@@ -976,8 +951,6 @@ fn multi_hole(
             };
             compounds[i % compounds.len()]
         } else if !choices.is_empty() {
-            // Alternating grid and offset combinations exposes complementary
-            // terminal choices early, instead of pumping one replacement.
             let i = if variant % 2 == 0 {
                 variant / 2 + slot * (1 + variant / (2 * choices.len()))
             } else {

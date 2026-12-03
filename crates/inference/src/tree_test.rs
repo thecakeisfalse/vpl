@@ -30,7 +30,6 @@ fn decomposition_cannot_mutate_an_interned_tree_and_exports_keep_dependencies() 
 fn a_shared_subtree_is_interpreted_once_per_fold() {
     let mut arena = Arena::new(100, 20);
     let shared = arena.add(Op::E(1), &[]).unwrap();
-    // Deliberately shared, correctly sorted binary constructor.
     let root = arena.add(Op::P(1, 0, 1), &[shared, shared]).unwrap();
     let mut evaluated = 0;
     let value = arena.fold(root, 0, |_, children| {

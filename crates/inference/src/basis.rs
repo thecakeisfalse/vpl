@@ -479,7 +479,6 @@ fn block_diagonal(bs: &[ObservationBlock]) -> Result<Vec<u64>> {
         offset += b.rows.len();
     }
 
-    // Preparation already checked each component; disjoint shifts preserve rank.
     Ok(rows)
 }
 

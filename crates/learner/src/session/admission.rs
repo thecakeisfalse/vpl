@@ -8,7 +8,6 @@ use inference::rank_certificates::Database;
 use kernel::{Kernel, Role};
 use std::{collections::BTreeSet, time::Instant};
 
-// Concrete role assignments examined by one fallback step after solver Unknown.
 const FALLBACK_QUANTUM: usize = 32;
 
 /// Alternative to a resource-limited SAT call. One quantum tries 32 concrete
