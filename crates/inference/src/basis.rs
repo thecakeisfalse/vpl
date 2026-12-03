@@ -89,6 +89,13 @@ pub struct RankCertificate {
     pub components: Vec<(usize, usize)>,
 }
 
+/// Observation rows and their inverse share the same preparation lifetime.
+#[derive(Debug)]
+struct ObservationBlock {
+    rows: Vec<u64>,
+    inverse: Vec<u64>,
+}
+
 /// Representatives and distinguishing contexts for one fixed role assignment.
 ///
 /// Fields remain private so an enlarged basis cannot accidentally reuse an old
@@ -99,7 +106,7 @@ pub struct Basis {
     domain: TermDomain,
     representatives: Vec<Vec<Id>>,
     contexts: Vec<Vec<Id>>,
-    grids: Option<Vec<Vec<u64>>>,
+    prepared: Option<Vec<ObservationBlock>>,
 }
 
 impl Basis {
@@ -127,7 +134,7 @@ impl Basis {
             domain,
             representatives,
             contexts,
-            grids: None,
+            prepared: None,
         }
     }
 
@@ -171,7 +178,7 @@ impl Basis {
         &mut self,
         source: &impl Observations<'k, K>,
     ) -> Result<()> {
-        self.grids = None;
+        self.prepared = None;
 
         if self.representatives.len() != 2 * (self.roles.len() + 1) {
             return Err(Failure::Invariant {
@@ -184,12 +191,12 @@ impl Basis {
             return Err(Limit::RankLimit.into());
         }
 
-        self.grids = Some(blocks(source, &self.representatives, &self.contexts).await?);
+        self.prepared = Some(blocks(source, &self.representatives, &self.contexts).await?);
         Ok(())
     }
 
-    fn prepared(&self) -> Result<&[Vec<u64>]> {
-        self.grids.as_deref().ok_or_else(|| {
+    fn prepared(&self) -> Result<&[ObservationBlock]> {
+        self.prepared.as_deref().ok_or_else(|| {
             Failure::Invariant {
                 operation: "basis not prepared",
             }
@@ -231,7 +238,7 @@ impl Basis {
                 for (j, &e) in self.contexts[sort].iter().enumerate() {
                     source.checkpoint().await?;
                     let query = source.with_arena(|arena| arena.plug(e, x))?;
-                    if hvalue(source, hypothesis, query) != (grids[sort][i] >> j & 1 != 0) {
+                    if hvalue(source, hypothesis, query) != (grids[sort].rows[i] >> j & 1 != 0) {
                         return Ok(Some(query));
                     }
                 }
@@ -278,7 +285,7 @@ impl Basis {
         hypothesis: &Hyp<'k, K>,
         term: Id,
     ) -> Result<()> {
-        let grids = self.grids.take().ok_or(Failure::Invariant {
+        let grids = self.prepared.take().ok_or(Failure::Invariant {
             operation: "basis not prepared",
         })?;
         refine(
@@ -406,7 +413,7 @@ async fn blocks<'k, K: Kernel + 'k>(
     source: &impl Observations<'k, K>,
     xs: &[Vec<Id>],
     es: &[Vec<Id>],
-) -> Result<Vec<Vec<u64>>> {
+) -> Result<Vec<ObservationBlock>> {
     if xs.len() != es.len() {
         return Err(Failure::Invariant {
             operation: "component count",
@@ -451,15 +458,16 @@ async fn blocks<'k, K: Kernel + 'k>(
             b.push(row(source, x, &es[s]).await?);
         }
 
-        inv(source.kernel(), &b)?;
-        all.push(b);
+        let inverse = inv(source.kernel(), &b)?;
+
+        all.push(ObservationBlock { rows: b, inverse });
     }
 
     Ok(all)
 }
 
-fn block_diagonal(bs: &[Vec<u64>]) -> Result<Vec<u64>> {
-    if bs.iter().map(Vec::len).sum::<usize>() > MAX_DIMENSION {
+fn block_diagonal(bs: &[ObservationBlock]) -> Result<Vec<u64>> {
+    if bs.iter().map(|block| block.rows.len()).sum::<usize>() > MAX_DIMENSION {
         return Err(Error::from(Limit::RankLimit));
     }
 
@@ -467,8 +475,8 @@ fn block_diagonal(bs: &[Vec<u64>]) -> Result<Vec<u64>> {
     let mut rows = vec![];
 
     for b in bs {
-        rows.extend(b.iter().map(|r| r << offset));
-        offset += b.len();
+        rows.extend(b.rows.iter().map(|r| r << offset));
+        offset += b.rows.len();
     }
 
     // Preparation already checked each component; disjoint shifts preserve rank.
@@ -503,14 +511,9 @@ async fn fit<'k, K: Kernel + 'k>(
     theta: &[Role],
     xs: &[Vec<Id>],
     es: &[Vec<Id>],
-    bs: &[Vec<u64>],
+    bs: &[ObservationBlock],
     wm: bool,
 ) -> Result<Hyp<'k, K>> {
-    let inverses = bs
-        .iter()
-        .map(|b| inv(source.kernel(), b))
-        .collect::<Result<Vec<_>>>()?;
-
     let dims = xs.iter().map(Vec::len).collect::<Vec<_>>();
     let mut rows = BTreeMap::new();
 
@@ -529,16 +532,16 @@ async fn fit<'k, K: Kernel + 'k>(
         let mut table = vec![];
 
         match op.input_sorts().as_slice() {
-            [] => table.push(fitted_row(source, op, &[], &es[s], &inverses[s]).await?),
+            [] => table.push(fitted_row(source, op, &[], &es[s], &bs[s].inverse).await?),
             [a] => {
                 for &x in &xs[*a] {
-                    table.push(fitted_row(source, op, &[x], &es[s], &inverses[s]).await?);
+                    table.push(fitted_row(source, op, &[x], &es[s], &bs[s].inverse).await?);
                 }
             }
             [a, b] => {
                 for &x in &xs[*a] {
                     for &y in &xs[*b] {
-                        table.push(fitted_row(source, op, &[x, y], &es[s], &inverses[s]).await?);
+                        table.push(fitted_row(source, op, &[x, y], &es[s], &bs[s].inverse).await?);
                     }
                 }
             }
@@ -556,6 +559,7 @@ async fn fit<'k, K: Kernel + 'k>(
             dimensions: dims,
             tables: rows,
             final_vector: bs[1]
+                .rows
                 .iter()
                 .enumerate()
                 .fold(0, |v, (i, &x)| v | ((x & 1) << i)),
@@ -577,7 +581,7 @@ async fn refine<'k, K: Kernel + 'k>(
     z: Id,
     xs: &mut [Vec<Id>],
     es: &mut [Vec<Id>],
-    bs: &[Vec<u64>],
+    bs: &[ObservationBlock],
 ) -> Result<()> {
     let actual = source.query(z).await?;
     let predicted = hvalue(source, h, z);
@@ -610,7 +614,7 @@ async fn refine<'k, K: Kernel + 'k>(
             operation: "ill sorted discrepancy",
         })?;
         let observed = row(source, p, &es[s]).await?;
-        let predicted = source.kernel().combine(hvector(source, h, p), &bs[s]);
+        let predicted = source.kernel().combine(hvector(source, h, p), &bs[s].rows);
 
         if observed == predicted {
             continue;

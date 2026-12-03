@@ -156,39 +156,7 @@ fn all_two_by_two_certificate_rows_require_actual_block_diagonal_paid_evidence()
 
 #[test]
 fn certificate_validation_inverts_each_component_once() {
-    #[derive(Debug, Default)]
-    struct CountingKernel {
-        inverse_sizes: RefCell<Vec<usize>>,
-    }
-
-    impl Kernel for CountingKernel {
-        fn balanced(&self, word: &[usize], roles: &[Role]) -> bool {
-            kernel::ExactKernel.balanced(word, roles)
-        }
-
-        fn gcd(&self, left: u128, right: u128) -> u128 {
-            kernel::ExactKernel.gcd(left, right)
-        }
-
-        fn dot(&self, left: u64, right: u64) -> bool {
-            kernel::ExactKernel.dot(left, right)
-        }
-
-        fn combine(&self, coefficients: u64, rows: &[u64]) -> u64 {
-            kernel::ExactKernel.combine(coefficients, rows)
-        }
-
-        fn invert(&self, rows: &[u64]) -> kernel::Result<Vec<u64>> {
-            self.inverse_sizes.borrow_mut().push(rows.len());
-            kernel::ExactKernel.invert(rows)
-        }
-
-        fn counts(&self, alphabet_size: usize) -> kernel::Result<Box<dyn kernel::CountSpace>> {
-            kernel::ExactKernel.counts(alphabet_size)
-        }
-    }
-
-    let kernel = CountingKernel::default();
+    let kernel = crate::recording_kernel::RecordingKernel::default();
     let mut arena = Arena::new(100, 8);
     let mut database = Database::new(1, &kernel);
     let raw = [(vec![0], true)].into_iter().collect();

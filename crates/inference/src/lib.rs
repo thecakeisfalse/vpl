@@ -20,3 +20,7 @@ pub use basis::{
     Basis, Enumeration, EnumerationStep, FitEvent, FitLimits, Observations, RankCertificate,
     RefinementKind, TermDomain,
 };
+
+#[cfg(test)]
+#[path = "recording_kernel_test.rs"]
+mod recording_kernel;

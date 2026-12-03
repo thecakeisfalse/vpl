@@ -23,14 +23,14 @@ struct State {
     checkpoints: usize,
 }
 
-struct TestObservations<'k> {
-    kernel: &'k ExactKernel,
+struct TestObservations<'k, K: Kernel> {
+    kernel: &'k K,
     membership: fn(&[usize]) -> bool,
     state: RefCell<State>,
 }
 
-impl<'k> TestObservations<'k> {
-    fn new(kernel: &'k ExactKernel, membership: fn(&[usize]) -> bool) -> Self {
+impl<'k, K: Kernel> TestObservations<'k, K> {
+    fn new(kernel: &'k K, membership: fn(&[usize]) -> bool) -> Self {
         Self {
             kernel,
             membership,
@@ -63,8 +63,8 @@ impl<'k> TestObservations<'k> {
     }
 }
 
-impl<'k> Observations<'k, ExactKernel> for TestObservations<'k> {
-    fn kernel(&self) -> &'k ExactKernel {
+impl<'k, K: Kernel + 'k> Observations<'k, K> for TestObservations<'k, K> {
+    fn kernel(&self) -> &'k K {
         self.kernel
     }
 
@@ -302,7 +302,9 @@ fn well_matched_domain_zeroes_unmatched_operations_and_certifies_only_prepared_g
 
 #[test]
 fn every_refinement_checkpoint_propagates_interruption_without_committing_the_snapshot() {
-    fn prepared<'k>(source: &TestObservations<'k>) -> (Basis, Hyp<'k, ExactKernel>, Id) {
+    fn prepared<'k>(
+        source: &TestObservations<'k, ExactKernel>,
+    ) -> (Basis, Hyp<'k, ExactKernel>, Id) {
         let mut basis = source.seed(vec![Role::Internal], TermDomain::General, &[]);
 
         run(basis.prepare(source)).unwrap();
@@ -352,4 +354,40 @@ fn every_refinement_checkpoint_propagates_interruption_without_committing_the_sn
 
         assert_eq!(restored.model.to_json(), hypothesis.model.to_json());
     }
+}
+
+#[test]
+fn prepared_component_inverses_are_reused_without_changing_query_order() {
+    let kernel = crate::recording_kernel::RecordingKernel::default();
+    let source = TestObservations::new(&kernel, |_| true);
+    let mut basis = source.seed(vec![Role::Internal], TermDomain::General, &[]);
+
+    run(basis.prepare(&source)).unwrap();
+    source.take_trace();
+
+    let dimensions = basis.dimensions().collect::<Vec<_>>();
+
+    assert_eq!(*kernel.inverse_sizes.borrow(), dimensions);
+
+    let first = run(basis.fit(&source)).unwrap();
+    let first_trace = source.take_trace();
+    let second = run(basis.fit(&source)).unwrap();
+    let second_trace = source.take_trace();
+
+    assert_eq!(first.model.to_json(), second.model.to_json());
+    assert_eq!(first_trace, second_trace);
+    assert_eq!(*kernel.inverse_sizes.borrow(), dimensions);
+
+    let mut resumed = basis.snapshot();
+
+    run(resumed.prepare(&source)).unwrap();
+    run(resumed.fit(&source)).unwrap();
+
+    let replayed = dimensions
+        .iter()
+        .chain(&dimensions)
+        .copied()
+        .collect::<Vec<_>>();
+
+    assert_eq!(*kernel.inverse_sizes.borrow(), replayed);
 }
