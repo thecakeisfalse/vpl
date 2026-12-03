@@ -295,7 +295,7 @@ impl Basis {
     /// Construct a labelled rank witness from the prepared direct-sum matrices.
     ///
     /// # Errors
-    /// Requires preparation and consistent role support; returns dimension or kernel failures.
+    /// Requires preparation and consistent role support; rejects excess packed dimensions.
     pub fn certificate<'k, K: Kernel + 'k>(
         &self,
         source: &impl Observations<'k, K>,
@@ -321,7 +321,7 @@ impl Basis {
         Ok(RankCertificate {
             order: self.rank(),
             support,
-            basis: direct_sum(source.kernel(), grids)?,
+            basis: block_diagonal(grids)?,
             roots,
             components: self
                 .dimensions()
@@ -458,7 +458,7 @@ async fn blocks<'k, K: Kernel + 'k>(
     Ok(all)
 }
 
-fn direct_sum(kernel: &impl Kernel, bs: &[Vec<u64>]) -> Result<Vec<u64>> {
+fn block_diagonal(bs: &[Vec<u64>]) -> Result<Vec<u64>> {
     if bs.iter().map(Vec::len).sum::<usize>() > MAX_DIMENSION {
         return Err(Error::from(Limit::RankLimit));
     }
@@ -471,7 +471,7 @@ fn direct_sum(kernel: &impl Kernel, bs: &[Vec<u64>]) -> Result<Vec<u64>> {
         offset += b.len();
     }
 
-    inv(kernel, &rows)?;
+    // Preparation already checked each component; disjoint shifts preserve rank.
     Ok(rows)
 }
 

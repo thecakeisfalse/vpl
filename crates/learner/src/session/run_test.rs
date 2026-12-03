@@ -221,7 +221,7 @@ mod rank_recovery_tests {
 
         assert_eq!(clause.order, 8);
 
-        inv(&::kernel::ExactKernel, &clause.basis).unwrap();
+        ::kernel::ExactKernel.invert(&clause.basis).unwrap();
         assert!(clause.order > 4);
         assert_eq!(clause.support, vec![(0, Role::Internal)]);
         assert!(clause.order <= 63);

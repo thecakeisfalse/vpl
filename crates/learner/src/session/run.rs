@@ -23,7 +23,7 @@ use crate::session::{Runtime, charge};
 
 use crate::solver::{Metrics, RoleSolver};
 use ::kernel::{CountSpace, RoleScan, RoleStep};
-use inference::hypothesis::{Hyp, inv};
+use inference::hypothesis::Hyp;
 use inference::tree::{Arena, Id, Op};
 use inference::{Basis, RankCertificate, TermDomain};
 use std::{
@@ -899,17 +899,6 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
                 if let Some(Poll::Ready(result)) = result {
                     match result {
                         Ok(c) => {
-                            if inv(rt.borrow().kernel, &c.basis).is_err() {
-                                fatal = true;
-                                stop = Some(
-                                    RunError::Invariant {
-                                        operation: "invalid rank certificate",
-                                    }
-                                    .into(),
-                                );
-                                break 'run;
-                            }
-
                             let wm = wm_certificate(&rt.borrow().arena, &c);
 
                             let added = {

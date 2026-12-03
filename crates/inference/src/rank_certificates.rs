@@ -242,8 +242,6 @@ impl<'k, K: Kernel> Database<'k, K> {
             .into());
         }
 
-        inv(self.kernel, &c.basis)?;
-
         if arena.support(&c.roots) != c.support {
             return Err(Failure::Invariant {
                 operation: "guard certificate support",
@@ -256,7 +254,7 @@ impl<'k, K: Kernel> Database<'k, K> {
         let mut previous = None;
 
         for &(s, k) in &c.components {
-            if s >= 2 * (self.a + 1) || k == 0 || offset + k > n || previous.is_some_and(|p| p >= s)
+            if s >= 2 * (self.a + 1) || k == 0 || k > n - offset || previous.is_some_and(|p| p >= s)
             {
                 return Err(Failure::Invariant {
                     operation: "guard component",
@@ -324,7 +322,13 @@ impl<'k, K: Kernel> Database<'k, K> {
                 cs.push((u, v));
             }
 
-            inv(self.kernel, &matrix)?;
+            // Rows have no coefficients outside their declared component. Once
+            // all components cover the matrix, their invertibility proves that
+            // of the block-diagonal certificate; no full-matrix inversion is needed.
+            inv(self.kernel, &matrix).map_err(|source| Failure::InvariantContext {
+                operation: "invalid rank certificate",
+                source: source.into(),
+            })?;
 
             for (i, x) in xs.iter().enumerate() {
                 for (j, (u, v)) in cs.iter().enumerate() {

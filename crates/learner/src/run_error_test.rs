@@ -141,3 +141,20 @@ fn a_search_callback_preserves_the_callers_top_level_failure_classification() {
     assert_eq!(restored.is_worker_stop(), original.is_worker_stop());
     assert!(matches!(restored, RunError::Search(_)));
 }
+
+#[test]
+fn a_rejected_rank_witness_remains_an_invariant_across_the_inference_boundary() {
+    let mut arena = inference::tree::Arena::new(100, 8);
+    let mut database = inference::rank_certificates::Database::new(1, &kernel::ExactKernel);
+    let paid = [(vec![0], true)].into_iter().collect();
+    let mut certificate = database.add_seed(&mut arena, &[0], &paid, 4).unwrap();
+
+    certificate.basis[0] = 0;
+
+    let error = RunError::from(database.add(&arena, &certificate, &paid, 4).unwrap_err());
+
+    assert!(error.is_invariant());
+    assert!(!error.is_global_stop());
+    assert!(!error.is_worker_stop());
+    assert!(matches!(Termination::from(error), Termination::Failed(_)));
+}
