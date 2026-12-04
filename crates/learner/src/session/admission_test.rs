@@ -7,7 +7,7 @@ mod recovery_tests {
 
     #[test]
     fn fallback_role_cursor_yields_and_preserves_every_unvisited_assignment() {
-        let bank = inference::rank_certificates::Database::new(4, &kernel::ExactKernel);
+        let mut bank = inference::rank_certificates::Database::new(4, &kernel::ExactKernel);
         let mut visited = BTreeSet::new();
         let deliberately_visited = vec![Role::Internal; 4];
 
@@ -25,7 +25,7 @@ mod recovery_tests {
             match cursor
                 .step(
                     4,
-                    &bank,
+                    &mut bank,
                     1,
                     Some(&visited),
                     &mut crate::fixtures::role_solver(),
@@ -62,20 +62,20 @@ mod solver_interface_tests {
 
     #[test]
     fn unknown_starts_concrete_fallback_instead_of_asserting_exhaustion() {
-        let bank = inference::rank_certificates::Database::new(1, &kernel::ExactKernel);
+        let mut bank = inference::rank_certificates::Database::new(1, &kernel::ExactKernel);
         let visited = BTreeSet::new();
         let mut admission = Admission::default();
         let mut metrics = Metrics::default();
         let mut solver = ScriptedSolver(crate::SolveOutcome::Unknown("fixture timeout".into()));
 
         assert!(
-            matches!(admission.step(1, &bank, 1, Some(&visited), &mut solver, &mut metrics).unwrap(), Step::Found(t) if t == [Role::Internal])
+            matches!(admission.step(1, &mut bank, 1, Some(&visited), &mut solver, &mut metrics).unwrap(), Step::Found(t) if t == [Role::Internal])
         );
         assert_eq!(admission.switches, 1);
         assert_eq!(admission.last_unknown.as_deref(), Some("fixture timeout"));
         assert_eq!(metrics.calls, 1);
         assert!(
-            matches!(admission.step(1, &bank, 1, Some(&visited), &mut solver, &mut metrics).unwrap(), Step::Found(t) if t == [Role::Call])
+            matches!(admission.step(1, &mut bank, 1, Some(&visited), &mut solver, &mut metrics).unwrap(), Step::Found(t) if t == [Role::Call])
         );
         assert_eq!(metrics.calls, 1);
     }
@@ -101,7 +101,7 @@ mod solver_interface_tests {
             assert!(matches!(
                 admission.step(
                     1,
-                    &bank,
+                    &mut bank,
                     1,
                     Some(&visited),
                     &mut solver,
@@ -125,12 +125,12 @@ mod solver_interface_tests {
             }
         }
 
-        let bank = inference::rank_certificates::Database::new(1, &kernel::ExactKernel);
+        let mut bank = inference::rank_certificates::Database::new(1, &kernel::ExactKernel);
         let visited = BTreeSet::new();
         let mut admission = Admission::default();
 
         assert!(
-            matches!(admission.step(1, &bank, 1, Some(&visited), &mut Failed, &mut Metrics::default()), Err(RunError::Solver(crate::SolverError(message))) if message == "fixture transport failure")
+            matches!(admission.step(1, &mut bank, 1, Some(&visited), &mut Failed, &mut Metrics::default()), Err(RunError::Solver(crate::SolverError(message))) if message == "fixture transport failure")
         );
         assert_eq!(admission.switches, 0);
     }

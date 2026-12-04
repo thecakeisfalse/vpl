@@ -11,7 +11,7 @@ use crate::{
 };
 use kernel::{Kernel, MAX_DIMENSION, Role};
 use std::{
-    cell::{Cell, OnceCell, RefCell},
+    cell::OnceCell,
     collections::{BTreeMap, BTreeSet},
     time::Instant,
 };
@@ -166,14 +166,14 @@ pub struct Database<'k, K: Kernel> {
     kernel: &'k K,
     a: usize,
     blocks: Vec<Block>,
-    cache: RefCell<RoleSelections>,
+    cache: RoleSelections,
     compiled: OnceCell<Vec<RoleBound>>,
     /// Time spent preparing labelled blocks, in microseconds.
     pub preparation_us: u128,
     /// Guard evaluations not eliminated by witness dominance.
-    pub checks: Cell<usize>,
+    pub checks: usize,
     /// Role/mode selections served from the retained cache.
-    pub cache_hits: Cell<usize>,
+    pub cache_hits: usize,
     seed_certificates: usize,
     /// Certificates successfully committed to the database.
     pub source_certificates: usize,
@@ -186,11 +186,11 @@ impl<'k, K: Kernel> Database<'k, K> {
             kernel,
             a,
             blocks: vec![],
-            cache: RefCell::new(BTreeMap::new()),
+            cache: BTreeMap::new(),
             compiled: OnceCell::new(),
             preparation_us: 0,
-            checks: Cell::new(0),
-            cache_hits: Cell::new(0),
+            checks: 0,
+            cache_hits: 0,
             seed_certificates: 0,
             source_certificates: 0,
         }
@@ -380,18 +380,18 @@ impl<'k, K: Kernel> Database<'k, K> {
 
         self.blocks.extend(pending);
         self.source_certificates += 1;
-        self.cache.borrow_mut().clear();
+        self.cache.clear();
         self.compiled.take();
         Ok(())
     }
 
-    fn best(&self, theta: &[Role], domain: TermDomain) -> Vec<Option<SelectedDimension>> {
+    fn best(&mut self, theta: &[Role], domain: TermDomain) -> Vec<Option<SelectedDimension>> {
         assert_eq!(theta.len(), self.a);
 
         let key = (theta.to_vec(), domain);
 
-        if let Some(v) = self.cache.borrow().get(&key) {
-            self.cache_hits.set(self.cache_hits.get() + 1);
+        if let Some(v) = self.cache.get(&key) {
+            self.cache_hits += 1;
             return v.clone();
         }
 
@@ -406,18 +406,19 @@ impl<'k, K: Kernel> Database<'k, K> {
                     TermDomain::WellMatched => &block.w,
                 },
             }),
-            || self.checks.set(self.checks.get() + 1),
+            || self.checks += 1,
         );
 
-        self.cache.borrow_mut().insert(key, out.clone());
+        self.cache.insert(key, out.clone());
         out
     }
 
     /// Compute the strongest applicable witnessed dimension for each sort.
+    /// Retains role selections and updates cache statistics through exclusive access.
     ///
     /// # Panics
     /// The role vector must match the database alphabet size.
-    pub fn dimensions(&self, theta: &[Role], domain: TermDomain) -> Vec<usize> {
+    pub fn dimensions(&mut self, theta: &[Role], domain: TermDomain) -> Vec<usize> {
         self.best(theta, domain)
             .iter()
             .map(|b| b.map_or(0, |selection| selection.minimum))
@@ -428,7 +429,7 @@ impl<'k, K: Kernel> Database<'k, K> {
     ///
     /// # Panics
     /// The role vector must match the database alphabet size.
-    pub fn excludes(&self, theta: &[Role], d: usize, domain: TermDomain) -> bool {
+    pub fn excludes(&mut self, theta: &[Role], d: usize, domain: TermDomain) -> bool {
         !within_rank(self.dimensions(theta, domain), d)
     }
 
@@ -463,7 +464,7 @@ impl<'k, K: Kernel> Database<'k, K> {
     /// Rejects a nonpositive seed, incompatible roles, excessive dimensions or failed cell replay.
     /// No partially validated basis is returned.
     pub fn initialize(
-        &self,
+        &mut self,
         arena: &mut Arena,
         transfer: Transfer<'_>,
     ) -> Result<TransferredBasis> {

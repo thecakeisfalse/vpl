@@ -343,23 +343,19 @@ fn solver_snapshot_matches_live_guards_after_new_certificates() {
     for seed in [vec![0, 1], vec![1]] {
         bank.add_seed(&mut arena, &seed, &raw, 64).unwrap();
 
-        let bounds = bank.role_bounds();
-
         for rank_limit in 0..=4 {
-            let problem = crate::RoleProblem {
-                alphabet_size: 2,
-                rank_limit,
-                excluded: &[],
-                bounds,
-            };
-
             for left in Role::ALL {
                 for right in Role::ALL {
                     let roles = [left, right];
-                    assert_eq!(
-                        problem.allows(&roles),
-                        !bank.excludes(&roles, rank_limit, TermDomain::General)
-                    );
+                    let allowed = !bank.excludes(&roles, rank_limit, TermDomain::General);
+                    let problem = crate::RoleProblem {
+                        alphabet_size: 2,
+                        rank_limit,
+                        excluded: &[],
+                        bounds: bank.role_bounds(),
+                    };
+
+                    assert_eq!(problem.allows(&roles), allowed);
                 }
             }
         }

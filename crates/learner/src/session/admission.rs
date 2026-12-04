@@ -32,7 +32,7 @@ impl Admission {
     pub(crate) fn step<'k, K: Kernel>(
         &mut self,
         a: usize,
-        bank: &Database<'k, K>,
+        bank: &mut Database<'k, K>,
         ceiling: usize,
         excluded: Option<&BTreeSet<Vec<Role>>>,
         solver: &mut dyn RoleSolver,

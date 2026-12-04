@@ -6,9 +6,7 @@ use kernel::Kernel;
 use model::TreeAutomaton;
 use search::advance_word;
 use std::{
-    cell::RefCell,
     collections::{BTreeMap, BTreeSet},
-    rc::Rc,
     time::Duration,
 };
 
@@ -31,9 +29,9 @@ const GRAMMAR_WAVE_MQ_CAP: usize = 12_000;
 const WORKING_WORD_LIMIT: usize = 2048;
 const TERMINAL_RESERVE_DIVISOR: u32 = 16;
 
-struct View<'o, 'k, K: Kernel, A: TreeAutomaton + 'k> {
+struct View<'r, 'o, 'k, K: Kernel, A: TreeAutomaton + 'k> {
     kernel: &'k K,
-    parent: crate::session::Shared<'o, 'k, K, A>,
+    parent: &'r crate::session::Shared<'o, 'k, K, A>,
     limits: Limits,
     mq: usize,
     expires: Duration,
@@ -42,9 +40,7 @@ struct View<'o, 'k, K: Kernel, A: TreeAutomaton + 'k> {
     checkpoint: Option<Hyp<'k, K>>,
 }
 
-type Shared<'o, 'k, K, A> = Rc<RefCell<View<'o, 'k, K, A>>>;
-
-impl<'o, 'k, K: Kernel, A: TreeAutomaton + 'k> View<'o, 'k, K, A> {
+impl<'o, 'k, K: Kernel, A: TreeAutomaton + 'k> View<'_, 'o, 'k, K, A> {
     fn check(&self) -> Result<()> {
         let r = self.parent.borrow();
         r.check()?;
@@ -70,13 +66,11 @@ impl<'o, 'k, K: Kernel, A: TreeAutomaton + 'k> View<'o, 'k, K, A> {
 }
 
 fn ask<'k, K: Kernel, A: TreeAutomaton + 'k>(
-    rt: &Shared<'_, 'k, K, A>,
+    view: &mut View<'_, '_, 'k, K, A>,
     word: &[usize],
 ) -> Result<bool> {
-    let mut view = rt.borrow_mut();
-
     view.check()?;
-    charge(&view.parent)?;
+    charge(view.parent)?;
 
     if let Some(&v) = view.raw.get(word) {
         return Ok(v);
@@ -110,11 +104,9 @@ fn ask<'k, K: Kernel, A: TreeAutomaton + 'k>(
 }
 
 fn checkpoint<'k, K: Kernel, A: TreeAutomaton + 'k>(
-    rt: &Shared<'_, 'k, K, A>,
+    view: &mut View<'_, '_, 'k, K, A>,
     h: &Hyp<'k, K>,
 ) -> Result<bool> {
-    let mut view = rt.borrow_mut();
-
     view.check()?;
 
     let mut outer = view.parent.borrow_mut();
@@ -130,16 +122,16 @@ fn checkpoint<'k, K: Kernel, A: TreeAutomaton + 'k>(
 }
 
 fn observation_snapshot<'k, K: Kernel, A: TreeAutomaton + 'k>(
-    rt: &Shared<'_, 'k, K, A>,
+    rt: &View<'_, '_, 'k, K, A>,
 ) -> Vec<(Vec<usize>, bool)> {
-    let rt = rt.borrow();
     let mut labels: Vec<_> = rt.raw.iter().map(|(w, &v)| (w.clone(), v)).collect();
+
     labels.sort_by(|(a, _), (b, _)| a.len().cmp(&b.len()).then_with(|| a.cmp(b)));
     labels
 }
 
 fn challenge<'k, K: Kernel, A: TreeAutomaton + 'k>(
-    rt: &Shared<'_, 'k, K, A>,
+    rt: &mut View<'_, '_, 'k, K, A>,
     h: &Hyp<'k, K>,
     seeds: &[Vec<usize>],
     pool: &[Vec<usize>],
@@ -160,8 +152,8 @@ fn challenge<'k, K: Kernel, A: TreeAutomaton + 'k>(
         }
     }
 
-    let test = |w: Vec<usize>| -> Result<Option<Vec<usize>>> {
-        if w.len() > rt.borrow().limits.word {
+    let mut test = |w: Vec<usize>| -> Result<Option<Vec<usize>>> {
+        if w.len() > rt.limits.word {
             return Ok(None);
         }
 
@@ -222,12 +214,12 @@ fn challenge<'k, K: Kernel, A: TreeAutomaton + 'k>(
 }
 
 fn bootstrap_candidate<'k, K: Kernel, A: TreeAutomaton + 'k>(
-    rt: &Shared<'_, 'k, K, A>,
+    rt: &mut View<'_, '_, 'k, K, A>,
     alphabet: usize,
     seeds: &[Vec<usize>],
     report: &mut SeedReport,
 ) -> Result<Option<Hyp<'k, K>>> {
-    let backend = rt.borrow().kernel;
+    let backend = rt.kernel;
     let d = search::context_search::discover(seeds, |w| ask(rt, w).map_err(search::Error::from))?;
     let pre = observation_snapshot(rt);
     let local = inference::local_model::search_with_kernel(
@@ -247,7 +239,7 @@ fn bootstrap_candidate<'k, K: Kernel, A: TreeAutomaton + 'k>(
     let mut accepted = None;
 
     for h in local.hypotheses {
-        if rt.borrow_mut().publication_audit(&h)?.is_some() {
+        if rt.publication_audit(&h)?.is_some() {
             continue;
         }
 
@@ -263,7 +255,6 @@ fn bootstrap_candidate<'k, K: Kernel, A: TreeAutomaton + 'k>(
         }
 
         if rt
-            .borrow()
             .positives
             .iter()
             .any(|(_, w)| !backend.balanced(w, &role))
@@ -315,9 +306,7 @@ fn bootstrap_candidate<'k, K: Kernel, A: TreeAutomaton + 'k>(
     }
 
     if let Some(ref h) = accepted {
-        let r = rt.borrow_mut();
-
-        if r.publication_audit(h)?.is_some() {
+        if rt.publication_audit(h)?.is_some() {
             return Err(RunError::Invariant {
                 operation: "structure publication audit",
             });
@@ -325,7 +314,7 @@ fn bootstrap_candidate<'k, K: Kernel, A: TreeAutomaton + 'k>(
 
         tracing::debug!(
             event = "publication", method = "checkpoint", rank = h.model.rank(),
-            roles = ?h.model.roles(), mq = r.mq,
+            roles = ?h.model.roles(), mq = rt.mq,
             "Structural model published"
         );
     }
@@ -345,16 +334,15 @@ fn bootstrap_candidate<'k, K: Kernel, A: TreeAutomaton + 'k>(
 }
 
 fn ledger_disagreements<'k, K: Kernel, A: TreeAutomaton + 'k>(
-    rt: &Shared<'_, 'k, K, A>,
+    rt: &View<'_, '_, 'k, K, A>,
     h: &Hyp<'k, K>,
     limit: usize,
 ) -> Result<Vec<(Vec<usize>, bool)>> {
-    let r = rt.borrow();
     let mut counterexamples = Vec::new();
 
-    for (i, (w, &actual)) in r.raw.iter().enumerate() {
+    for (i, (w, &actual)) in rt.raw.iter().enumerate() {
         if i % AUDIT_CHECK_INTERVAL == 0 {
-            r.check()?;
+            rt.check()?;
         }
 
         if actual != h.accepts(w) {
@@ -371,19 +359,14 @@ fn ledger_disagreements<'k, K: Kernel, A: TreeAutomaton + 'k>(
 }
 
 fn refit_factor<'k, K: Kernel, A: TreeAutomaton + 'k>(
-    rt: &Shared<'_, 'k, K, A>,
+    rt: &mut View<'_, '_, 'k, K, A>,
     previous: &Hyp<'k, K>,
     seeds: &[Vec<usize>],
     base_labels: &[(Vec<usize>, bool)],
 ) -> Result<Option<Hyp<'k, K>>> {
-    let backend = rt.borrow().kernel;
+    let backend = rt.kernel;
 
-    let positives: Vec<_> = rt
-        .borrow()
-        .positives
-        .iter()
-        .map(|(_, w)| w.clone())
-        .collect();
+    let positives: Vec<_> = rt.positives.iter().map(|(_, w)| w.clone()).collect();
 
     let mut assignments = vec![previous.model.roles().to_vec()];
 
@@ -486,18 +469,17 @@ fn select_frontier(seeds: &[Vec<usize>], corrections: &[(Vec<usize>, bool)]) -> 
 }
 
 fn discovery_anchors<'k, K: Kernel, A: TreeAutomaton + 'k>(
-    rt: &Shared<'_, 'k, K, A>,
+    rt: &View<'_, '_, 'k, K, A>,
     existing: &[Vec<usize>],
 ) -> Vec<Vec<usize>> {
-    let r = rt.borrow();
-    let stride = r.positives.len().div_ceil(ANCHOR_SAMPLE_LIMIT).max(1);
+    let stride = rt.positives.len().div_ceil(ANCHOR_SAMPLE_LIMIT).max(1);
     let mut candidates = Vec::new();
 
-    for (_, word) in r
+    for (_, word) in rt
         .positives
         .iter()
         .step_by(stride)
-        .chain(r.positives.iter().rev().take(RECENT_ANCHOR_LIMIT))
+        .chain(rt.positives.iter().rev().take(RECENT_ANCHOR_LIMIT))
     {
         if !candidates.iter().any(|(w, _)| w == word) {
             candidates.push((word.clone(), true));
@@ -507,7 +489,7 @@ fn discovery_anchors<'k, K: Kernel, A: TreeAutomaton + 'k>(
     let mut anchors = existing.to_vec();
 
     if anchors.is_empty()
-        && let Some((_, first)) = r.positives.first()
+        && let Some((_, first)) = rt.positives.first()
     {
         anchors.push(first.clone());
     }
@@ -517,18 +499,18 @@ fn discovery_anchors<'k, K: Kernel, A: TreeAutomaton + 'k>(
 }
 
 fn find_anchors<'k, K: Kernel, A: TreeAutomaton + 'k>(
-    rt: &Shared<'_, 'k, K, A>,
+    rt: &mut View<'_, '_, 'k, K, A>,
     alphabet: usize,
 ) -> Result<Vec<Vec<usize>>> {
-    let limits = rt.borrow().limits.clone();
+    let limits = rt.limits.clone();
     let mut word = Vec::new();
 
     let mut first = None;
     let extra = (2 * alphabet * alphabet).min(limits.mq / DISCOVERY_MQ_DIVISOR);
 
-    while rt.borrow().mq < limits.mq {
+    while rt.mq < limits.mq {
         let positive = ask(rt, &word)?;
-        let mq = rt.borrow().mq;
+        let mq = rt.mq;
 
         if positive {
             first.get_or_insert(mq);
@@ -549,8 +531,7 @@ fn find_anchors<'k, K: Kernel, A: TreeAutomaton + 'k>(
         return Err(RunError::Stopped(StopReason::NoPositiveWithinBudget));
     }
 
-    let allowance =
-        (limits.mq.saturating_sub(rt.borrow().mq) / DISCOVERY_MQ_DIVISOR).min(ANCHOR_MQ_CAP);
+    let allowance = (limits.mq.saturating_sub(rt.mq) / DISCOVERY_MQ_DIVISOR).min(ANCHOR_MQ_CAP);
     let mut remaining = allowance;
 
     'sources: for base in &anchors {
@@ -594,12 +575,12 @@ fn find_anchors<'k, K: Kernel, A: TreeAutomaton + 'k>(
 }
 
 fn search_structure<'k, K: Kernel, A: TreeAutomaton + 'k>(
-    rt: &Shared<'_, 'k, K, A>,
+    rt: &mut View<'_, '_, 'k, K, A>,
     alphabet: usize,
     supplied: &[Vec<usize>],
     report: &mut SeedReport,
 ) -> Result<Option<Hyp<'k, K>>> {
-    let backend = rt.borrow().kernel;
+    let backend = rt.kernel;
     let mut basis = search::substitution_grammar::ContextBasis::default();
 
     let mut anchors = if supplied.is_empty() {
@@ -608,11 +589,7 @@ fn search_structure<'k, K: Kernel, A: TreeAutomaton + 'k>(
         supplied.to_vec()
     };
 
-    let discovered_mq = if supplied.is_empty() {
-        rt.borrow().mq
-    } else {
-        0
-    };
+    let discovered_mq = if supplied.is_empty() { rt.mq } else { 0 };
 
     let mut current = if supplied.is_empty() {
         None
@@ -623,9 +600,9 @@ fn search_structure<'k, K: Kernel, A: TreeAutomaton + 'k>(
     let mut premodel = serde_json::Value::Null;
 
     if current.is_none() {
-        let before = rt.borrow().mq;
-        let budget = (rt.borrow().limits.mq.saturating_sub(before) / GRAMMAR_MQ_DIVISOR)
-            .min(GRAMMAR_WAVE_MQ_CAP);
+        let before = rt.mq;
+        let budget =
+            (rt.limits.mq.saturating_sub(before) / GRAMMAR_MQ_DIVISOR).min(GRAMMAR_WAVE_MQ_CAP);
 
         let evidence = search::substitution_grammar::search_adaptive_with_kernel(
             alphabet,
@@ -648,7 +625,7 @@ fn search_structure<'k, K: Kernel, A: TreeAutomaton + 'k>(
         premodel = serde_json::json!({
             "initial_anchors": initial_count,
             "expanded_anchors": anchors.len(),
-            "fresh_mq": rt.borrow().mq - before,
+            "fresh_mq": rt.mq - before,
             "verified_positives": positive_count,
         });
         drop(evidence);
@@ -676,10 +653,7 @@ fn search_structure<'k, K: Kernel, A: TreeAutomaton + 'k>(
                 break;
             };
 
-            let (before, budget) = {
-                let r = rt.borrow();
-                (r.mq, (r.limits.mq - r.mq) / 2)
-            };
+            let (before, budget) = (rt.mq, (rt.limits.mq - rt.mq) / 2);
 
             let evidence = search::substitution_grammar::search_adaptive_with_kernel(
                 alphabet,
@@ -695,7 +669,7 @@ fn search_structure<'k, K: Kernel, A: TreeAutomaton + 'k>(
                 return Err(error.into());
             }
 
-            let physical = rt.borrow().mq - before;
+            let physical = rt.mq - before;
 
             let info = serde_json::json!({
                 "anchors": anchors.len(),
@@ -785,9 +759,7 @@ fn search_structure<'k, K: Kernel, A: TreeAutomaton + 'k>(
     }));
 
     if let Some(ref h) = current {
-        let r = rt.borrow_mut();
-
-        if r.publication_audit(h)?.is_some() {
+        if rt.publication_audit(h)?.is_some() {
             return Err(RunError::Invariant {
                 operation: "grammar publication audit",
             });
@@ -795,7 +767,7 @@ fn search_structure<'k, K: Kernel, A: TreeAutomaton + 'k>(
 
         tracing::debug!(
             event = "publication", method = "grammar", rank = h.model.rank(),
-            roles = ?h.model.roles(), mq = r.mq,
+            roles = ?h.model.roles(), mq = rt.mq,
             "Structural model published"
         );
     }
@@ -820,21 +792,21 @@ pub(crate) fn recover<'k, K: Kernel, A: TreeAutomaton + 'k>(
 
     drop(r);
 
-    let rt = Rc::new(RefCell::new(View {
+    let mut rt = View {
         kernel,
-        parent: global.clone(),
+        parent: global,
         limits,
         mq: 0,
         expires,
         raw: BTreeMap::new(),
         positives: Vec::new(),
         checkpoint: None,
-    }));
+    };
 
-    ask(&rt, &[])?;
+    ask(&mut rt, &[])?;
 
     for word in seeds {
-        if !ask(&rt, word)? {
+        if !ask(&mut rt, word)? {
             return Err(RunError::Invariant {
                 operation: "recovery unverified seed",
             });
@@ -842,10 +814,12 @@ pub(crate) fn recover<'k, K: Kernel, A: TreeAutomaton + 'k>(
     }
 
     let mut report = SeedReport::default();
-    let attempt = search_structure(&rt, alphabet, seeds, &mut report);
+    let attempt = search_structure(&mut rt, alphabet, seeds, &mut report);
 
     let audited = attempt.and_then(|candidate| match candidate {
-        Some(h) => checkpoint(&rt, &h).map(|ok| if ok { "audited" } else { "global_disagreement" }),
+        Some(h) => {
+            checkpoint(&mut rt, &h).map(|ok| if ok { "audited" } else { "global_disagreement" })
+        }
         None => Ok("structure_exhausted"),
     });
 
@@ -870,7 +844,7 @@ pub(crate) fn recover<'k, K: Kernel, A: TreeAutomaton + 'k>(
         Err(e) => return Err(e),
     };
 
-    let best = rt.borrow_mut().checkpoint.take();
+    let best = rt.checkpoint.take();
 
     Ok((best, reason.into()))
 }

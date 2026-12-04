@@ -116,7 +116,7 @@ fn branch_domain(branch: usize, policy: ConditionalPolicy) -> TermDomain {
 
 fn eligible_roles<'k, K: Kernel, A: TreeAutomaton + 'k>(
     rt: &Runtime<'_, 'k, K, A>,
-    bank: &inference::rank_certificates::Database<'k, K>,
+    bank: &mut inference::rank_certificates::Database<'k, K>,
     roles: &[Role],
     branch: usize,
     ceiling: usize,
@@ -132,7 +132,7 @@ fn eligible_roles<'k, K: Kernel, A: TreeAutomaton + 'k>(
 
 fn initialize_basis<'k, K: Kernel, A: TreeAutomaton + 'k>(
     runtime: &mut Runtime<'_, 'k, K, A>,
-    bank: &Database<'k, K>,
+    bank: &mut Database<'k, K>,
     roles: &[Role],
     domain: TermDomain,
     seed: &[usize],
@@ -168,7 +168,7 @@ fn retained_slot<'k, K: Kernel, A: TreeAutomaton + 'k>(
     rt: &Runtime<'_, 'k, K, A>,
     branch: usize,
     b: &Branch,
-    bank: &inference::rank_certificates::Database<'k, K>,
+    bank: &mut inference::rank_certificates::Database<'k, K>,
 ) -> Option<usize> {
     rt.slots
         .iter()
@@ -657,7 +657,7 @@ fn run_recovery<
                     .count();
 
                 let capacity = count < state.cap;
-                let retained = retained_slot(&rt.borrow(), branch, state, &bank);
+                let retained = retained_slot(&rt.borrow(), branch, state, &mut bank);
 
                 if retained.is_none() && !capacity {
                     state.exhausted = true;
@@ -673,7 +673,7 @@ fn run_recovery<
 
                     match admission.step(
                         alphabet,
-                        &bank,
+                        &mut bank,
                         state.d,
                         Some(&state.visited),
                         role_solver,
@@ -725,7 +725,7 @@ fn run_recovery<
 
                 if let Some(theta) = theta {
                     if state.visited.contains(&theta)
-                        || !eligible_roles(&rt.borrow(), &bank, &theta, branch, state.d)
+                        || !eligible_roles(&rt.borrow(), &mut bank, &theta, branch, state.d)
                     {
                         if branch == GENERAL_BRANCH {
                             fatal = true;
@@ -764,7 +764,7 @@ fn run_recovery<
                         let domain = branch_domain(branch, mode);
                         let bases = initialize_basis(
                             &mut rt.borrow_mut(),
-                            &bank,
+                            &mut bank,
                             &theta,
                             domain,
                             &seed,
@@ -965,7 +965,14 @@ fn run_recovery<
                 paid!();
 
                 let feasible = if branch == GENERAL_BRANCH {
-                    match admission.step(alphabet, &bank, state.d, None, role_solver, &mut solver) {
+                    match admission.step(
+                        alphabet,
+                        &mut bank,
+                        state.d,
+                        None,
+                        role_solver,
+                        &mut solver,
+                    ) {
                         Ok(Step::Found(_)) => Some(true),
                         Ok(Step::Exhausted) => Some(false),
                         Ok(Step::Pending) => None,
@@ -993,7 +1000,7 @@ fn run_recovery<
                     match scan.step().map_err(count_error) {
                         Ok(RoleStep::Exhausted) => Some(false),
                         Ok(RoleStep::Candidate(t)) => {
-                            if eligible_roles(&rt.borrow(), &bank, &t, branch, state.d) {
+                            if eligible_roles(&rt.borrow(), &mut bank, &t, branch, state.d) {
                                 Some(true)
                             } else {
                                 None
@@ -1091,8 +1098,8 @@ fn run_recovery<
 
     r.stats.guard_blocks = bank.block_count();
     r.stats.guard_rows = bank.guard_rows();
-    r.stats.guard_checks = bank.checks.get();
-    r.stats.guard_cache_hits = bank.cache_hits.get();
+    r.stats.guard_checks = bank.checks;
+    r.stats.guard_cache_hits = bank.cache_hits;
     r.stats.guard_payload_bytes = bank.payload_bytes();
     r.stats.guard_preparation_us = bank.preparation_us;
     r.stats.seed_certificates = bank.seed_certificates();

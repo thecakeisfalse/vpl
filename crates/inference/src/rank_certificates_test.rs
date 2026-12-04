@@ -29,17 +29,17 @@ fn missing_or_negative_labels_never_commit_a_seed_guard() {
 
         database.add_seed(&mut arena, &[0], &positive, 4).unwrap();
 
-        let verdicts = |database: &Database<'_, kernel::ExactKernel>| {
+        let verdicts = |database: &mut Database<'_, kernel::ExactKernel>| {
             Role::ALL.map(|role| {
                 [0, 1, 2, 3].map(|rank| database.excludes(&[role], rank, TermDomain::General))
             })
         };
-        let before = verdicts(&database);
+        let before = verdicts(&mut database);
 
         assert!(database.add_seed(&mut arena, &[0], &raw, 4).is_err());
         assert_eq!(database.seed_certificates(), 1);
         assert_eq!(database.source_certificates, 1);
-        assert_eq!(verdicts(&database), before);
+        assert_eq!(verdicts(&mut database), before);
     }
 }
 
@@ -124,7 +124,7 @@ fn all_two_by_two_certificate_rows_require_actual_block_diagonal_paid_evidence()
                 database.excludes(&[role], 2, TermDomain::General);
             }
 
-            let cache_entries = database.cache.borrow().len();
+            let cache_entries = database.cache.len();
 
             certificate.basis = vec![first, second];
 
@@ -142,7 +142,7 @@ fn all_two_by_two_certificate_rows_require_actual_block_diagonal_paid_evidence()
             assert!(result.unwrap_err().is_invariant());
             assert_eq!(database.source_certificates, 1);
             assert_eq!(database.block_count(), 2);
-            assert_eq!(database.cache.borrow().len(), cache_entries);
+            assert_eq!(database.cache.len(), cache_entries);
             assert!(database.compiled.get().is_some());
 
             let bounds_after: Vec<_> = database

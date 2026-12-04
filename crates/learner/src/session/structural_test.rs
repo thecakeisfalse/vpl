@@ -2,7 +2,11 @@ use super::*;
 use crate::session::{Runtime, Stats};
 use inference::tree::{Arena, signature};
 use kernel::Role;
-use std::time::{Instant, SystemTime};
+use std::{
+    cell::RefCell,
+    rc::Rc,
+    time::{Instant, SystemTime},
+};
 
 #[test]
 fn structural_candidates_must_fit_the_global_ledger_and_survive_later_probes() {
@@ -26,16 +30,16 @@ fn structural_candidates_must_fit_the_global_ledger_and_survive_later_probes() {
         active_branch: None,
     }));
 
-    let view = Rc::new(RefCell::new(View {
+    let mut view = View {
         kernel: r.borrow().kernel,
-        parent: r.clone(),
+        parent: &r,
         limits,
         mq: 0,
         expires: Duration::from_secs(8),
         raw: BTreeMap::new(),
         positives: vec![],
         checkpoint: None,
-    }));
+    };
 
     assert!(
         r.borrow_mut()
@@ -43,7 +47,7 @@ fn structural_candidates_must_fit_the_global_ledger_and_survive_later_probes() {
             .and_then(|observation| observation.finish())
             .unwrap()
     );
-    assert!(!checkpoint(&view, &Hyp::zero_with_kernel(1, &kernel::ExactKernel)).unwrap());
+    assert!(!checkpoint(&mut view, &Hyp::zero_with_kernel(1, &kernel::ExactKernel)).unwrap());
 
     let roles = vec![Role::Internal];
 
@@ -61,10 +65,10 @@ fn structural_candidates_must_fit_the_global_ledger_and_survive_later_probes() {
     )
     .expect("fixture has valid coefficient tables");
 
-    assert!(checkpoint(&view, &all).unwrap());
-    assert!(ask(&view, &[0]).unwrap());
+    assert!(checkpoint(&mut view, &all).unwrap());
+    assert!(ask(&mut view, &[0]).unwrap());
     assert_eq!(r.borrow().stats.mq, 1);
-    assert!(!ask(&view, &[]).unwrap());
+    assert!(!ask(&mut view, &[]).unwrap());
     assert_eq!(r.borrow().stats.mq, 2);
-    assert!(view.borrow().checkpoint.is_none());
+    assert!(view.checkpoint.is_none());
 }
