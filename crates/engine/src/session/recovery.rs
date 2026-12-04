@@ -23,6 +23,7 @@ const REFIT_TRIGGER_RANK: usize = 32;
 
 pub(super) struct Recovery<'k, K: Kernel, A: TreeAutomaton> {
     adapter: Option<RecoveryAdapter<'k, K, A>>,
+    local_search: Box<dyn crate::LocalSearchPolicy + 'k>,
     anchors: Vec<Vec<usize>>,
     coverage_mq: usize,
     tried: bool,
@@ -32,9 +33,13 @@ pub(super) struct Recovery<'k, K: Kernel, A: TreeAutomaton> {
 }
 
 impl<'k, K: Kernel, A: TreeAutomaton + 'k> Recovery<'k, K, A> {
-    pub(super) fn new(adapter: Option<RecoveryAdapter<'k, K, A>>) -> Self {
+    pub(super) fn new(
+        adapter: Option<RecoveryAdapter<'k, K, A>>,
+        local_search: Box<dyn crate::LocalSearchPolicy + 'k>,
+    ) -> Self {
         Self {
             adapter,
+            local_search,
             anchors: Vec::new(),
             coverage_mq: 0,
             tried: false,
@@ -123,7 +128,7 @@ impl<'k, K: Kernel, A: TreeAutomaton + 'k> Recovery<'k, K, A> {
             seeds
         };
 
-        let result = structural::recover(rt, alphabet, anchors);
+        let result = structural::recover(rt, alphabet, anchors, self.local_search.as_mut());
 
         self.recovery_mq = rt.borrow().stats.mq - start;
 

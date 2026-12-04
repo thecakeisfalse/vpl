@@ -53,8 +53,12 @@ fn a_shared_subtree_is_interpreted_once_per_fold() {
 #[test]
 fn contexts_and_ill_sorted_terms_cannot_be_membership_queries() {
     let mut arena = Arena::new(100, 20);
-    let context = arena.add(Op::Finish { module: 0 }, &[1]).unwrap();
-    let ill_sorted = arena.add(Op::Finish { module: 1 }, &[0]).unwrap();
+    let context = arena
+        .add(Op::Finish { module: 0 }, &[TermId::HOLE])
+        .unwrap();
+    let ill_sorted = arena
+        .add(Op::Finish { module: 1 }, &[TermId::EMPTY])
+        .unwrap();
 
     assert_eq!(arena.context_sort(context), Some(0));
     assert!(matches!(

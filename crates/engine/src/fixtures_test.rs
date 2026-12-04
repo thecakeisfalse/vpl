@@ -45,6 +45,7 @@ pub(crate) fn learner() -> crate::Learner<'static, kernel::ExactKernel, inferenc
         crate::DirectedSearch,
         role_solver(),
         crate::EnumeratingExplorer,
+        crate::DefaultLocalSearch,
     )
 }
 
@@ -90,6 +91,7 @@ pub(crate) fn learn_recovery<'a>(
             tree_learning: &inference::LinearTreeFactory,
             role_solver: &mut role_solver(),
             strategy: Box::new(crate::DirectedSearch),
+            local_search: Box::new(crate::DefaultLocalSearch),
             explorer: None,
             bootstrap: Box::new(crate::EnumeratingExplorer),
         },

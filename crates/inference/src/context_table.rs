@@ -758,7 +758,7 @@ pub fn fit_with_kernel<'k, K: Kernel>(
         }
     };
 
-    let states = hypothesis.as_ref().map_or(0, |h| h.model.rank());
+    let states = hypothesis.as_ref().map_or(0, |h| h.model().rank());
 
     let queries = table.oracle.cache.queries();
 

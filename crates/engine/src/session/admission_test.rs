@@ -122,7 +122,9 @@ mod solver_interface_tests {
                 &mut self,
                 _: &crate::RoleProblem<'_>,
             ) -> Result<crate::SolveOutcome, crate::SolverError> {
-                Err(crate::SolverError("fixture transport failure".into()))
+                Err(crate::SolverError::Backend {
+                    source: Box::new(std::io::Error::other("fixture transport failure")),
+                })
             }
         }
 
@@ -131,7 +133,7 @@ mod solver_interface_tests {
         let mut admission = Admission::default();
 
         assert!(
-            matches!(admission.step(1, &mut bank, 1, Some(&visited), &mut Failed, &mut Metrics::default()), Err(RunError::Solver(crate::SolverError(message))) if message == "fixture transport failure")
+            matches!(admission.step(1, &mut bank, 1, Some(&visited), &mut Failed, &mut Metrics::default()), Err(RunError::Solver(error)) if error.to_string() == "fixture transport failure")
         );
         assert_eq!(admission.switches, 0);
     }

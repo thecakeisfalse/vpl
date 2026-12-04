@@ -79,6 +79,7 @@ fn main() -> anyhow::Result<()> {
         engine::DirectedSearch,
         engine::Z3Solver::default(),
         engine::EnumeratingExplorer,
+        engine::DefaultLocalSearch,
     );
 
     let result = learner

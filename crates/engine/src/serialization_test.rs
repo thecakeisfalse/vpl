@@ -5,7 +5,9 @@ use crate::{ExplorationStats, LearningConfig, SeedReport};
 fn serialization_preserves_escaped_text_and_large_counters() {
     let text = "quote: \"; backslash: \\; newline: \n; control: \u{1}";
     let seeds = SeedReport {
-        failure: Some(RunError::Solver(crate::SolverError(text.into()))),
+        failure: Some(RunError::from(crate::SolverError::Backend {
+            source: Box::new(std::io::Error::other(text)),
+        })),
         ..Default::default()
     };
 

@@ -11,6 +11,7 @@ impl Default for Learner<'static, kernel::ExactKernel, inference::LinearTreeFact
             crate::DirectedSearch,
             crate::Z3Solver::default(),
             crate::EnumeratingExplorer,
+            crate::DefaultLocalSearch,
         )
     }
 }

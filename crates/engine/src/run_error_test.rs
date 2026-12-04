@@ -28,7 +28,9 @@ fn limits_have_explicit_global_and_worker_scopes() {
 
 #[test]
 fn diagnostic_text_cannot_change_failure_classification() {
-    let solver = RunError::Solver(crate::SolverError("BUG:mq_limit".into()));
+    let solver = RunError::from(crate::SolverError::Backend {
+        source: Box::new(std::io::Error::other("BUG:mq_limit")),
+    });
     let invariant = RunError::Invariant {
         operation: "mq_limit",
     };

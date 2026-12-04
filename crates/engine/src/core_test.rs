@@ -41,6 +41,7 @@ fn a_replaced_solver_runs_the_full_engine_without_calling_native_z3() {
         engine::FunctionSearch::new(|_: &engine::SearchStart<'_>| Ok(Vec::new())),
         UnknownSolver(calls.clone()),
         engine::EnumeratingExplorer,
+        engine::DefaultLocalSearch,
     );
 
     let config = LearningConfig {
@@ -119,6 +120,7 @@ fn a_custom_finite_solver_learns_hidden_bracket_roles() {
         engine::DirectedSearch,
         ExhaustiveSolver,
         engine::EnumeratingExplorer,
+        engine::DefaultLocalSearch,
     );
     let mut calls = 0;
     let config = config();
@@ -189,9 +191,9 @@ fn a_selected_tree_factory_is_used_by_the_public_vpa_learner() {
             kernel: &'k K,
             alphabet: usize,
             accepted: bool,
-        ) -> Result<Self::Automaton, inference::Error> {
+        ) -> Result<Self::Automaton, engine::InferenceError> {
             model::LinearTreeAutomaton::constant(kernel, alphabet, accepted)
-                .map_err(inference::Error::from)
+                .map_err(engine::InferenceError::from)
         }
     }
 
@@ -203,6 +205,7 @@ fn a_selected_tree_factory_is_used_by_the_public_vpa_learner() {
         engine::DirectedSearch,
         ExhaustiveSolver,
         engine::EnumeratingExplorer,
+        engine::DefaultLocalSearch,
     )
     .with_tree_learner(RecordingFactory(Rc::clone(&restores)));
 
@@ -353,10 +356,10 @@ mod explicit_tree_output {
     struct Unprepared;
 
     impl<'k, K: kernel::Kernel> ExplicitLearner<'k, K> {
-        fn fitted(&self) -> Result<&LinearTreeAutomaton<'k, K>, inference::Error> {
+        fn fitted(&self) -> Result<&LinearTreeAutomaton<'k, K>, engine::InferenceError> {
             self.fitted
                 .as_ref()
-                .ok_or_else(|| inference::Error::callback(Unprepared))
+                .ok_or_else(|| engine::InferenceError::callback(Unprepared))
         }
     }
 
@@ -377,7 +380,7 @@ mod explicit_tree_output {
         async fn prepare(
             &mut self,
             source: &impl Observations<'k, K>,
-        ) -> Result<(), inference::Error> {
+        ) -> Result<(), engine::InferenceError> {
             self.fitted = None;
             self.inner.prepare(source).await
         }
@@ -385,7 +388,7 @@ mod explicit_tree_output {
         async fn fit(
             &mut self,
             source: &impl Observations<'k, K>,
-        ) -> Result<ExplicitAutomaton, inference::Error> {
+        ) -> Result<ExplicitAutomaton, engine::InferenceError> {
             let linear = self.inner.fit(source).await?;
             let explicit = ExplicitAutomaton::from_linear(&linear)?;
 
@@ -397,7 +400,7 @@ mod explicit_tree_output {
             &self,
             source: &impl Observations<'k, K>,
             _: &ExplicitAutomaton,
-        ) -> Result<Option<usize>, inference::Error> {
+        ) -> Result<Option<engine::TermId>, engine::InferenceError> {
             self.inner.grid_counterexample(source, self.fitted()?).await
         }
 
@@ -405,8 +408,8 @@ mod explicit_tree_output {
             &self,
             source: &impl Observations<'k, K>,
             _: &ExplicitAutomaton,
-            term: usize,
-        ) -> Result<Option<usize>, inference::Error> {
+            term: engine::TermId,
+        ) -> Result<Option<engine::TermId>, engine::InferenceError> {
             self.inner
                 .term_counterexample(source, self.fitted()?, term)
                 .await
@@ -416,12 +419,12 @@ mod explicit_tree_output {
             &mut self,
             source: &impl Observations<'k, K>,
             _: &ExplicitAutomaton,
-            term: usize,
-        ) -> Result<(), inference::Error> {
+            term: engine::TermId,
+        ) -> Result<(), engine::InferenceError> {
             let fitted = self
                 .fitted
                 .take()
-                .ok_or_else(|| inference::Error::callback(Unprepared))?;
+                .ok_or_else(|| engine::InferenceError::callback(Unprepared))?;
 
             self.inner.refine(source, &fitted, term).await
         }
@@ -429,11 +432,11 @@ mod explicit_tree_output {
         fn certificate(
             &self,
             source: &impl Observations<'k, K>,
-        ) -> Result<Self::Certificate, inference::Error> {
+        ) -> Result<Self::Certificate, engine::InferenceError> {
             self.inner.certificate(source)
         }
 
-        fn enumerate(&self, level: usize) -> Result<Enumeration, inference::Error> {
+        fn enumerate(&self, level: usize) -> Result<Enumeration, engine::InferenceError> {
             self.inner.enumerate(level)
         }
     }
@@ -458,10 +461,10 @@ mod explicit_tree_output {
             kernel: &'k K,
             alphabet_size: usize,
             accepted: bool,
-        ) -> Result<ExplicitAutomaton, inference::Error> {
+        ) -> Result<ExplicitAutomaton, engine::InferenceError> {
             let linear = LinearTreeAutomaton::constant(kernel, alphabet_size, accepted)?;
 
-            ExplicitAutomaton::from_linear(&linear).map_err(inference::Error::from)
+            ExplicitAutomaton::from_linear(&linear).map_err(engine::InferenceError::from)
         }
     }
 
@@ -476,6 +479,7 @@ mod explicit_tree_output {
                 engine::DirectedSearch,
                 ExhaustiveSolver,
                 engine::EnumeratingExplorer,
+                engine::DefaultLocalSearch,
             )
             .with_explorer(engine::HybridExplorer);
 
@@ -507,7 +511,7 @@ mod explicit_tree_output {
     }
 
     #[test]
-    fn constant_automata_use_the_selected_representation() -> Result<(), inference::Error> {
+    fn constant_automata_use_the_selected_representation() -> Result<(), engine::InferenceError> {
         let kernel = kernel::ExactKernel;
 
         for (alphabet, accepted) in [(0, true), (0, false), (1, true), (1, false)] {
@@ -536,6 +540,7 @@ mod explicit_tree_output {
                 engine::DirectedSearch,
                 ExhaustiveSolver,
                 engine::EnumeratingExplorer,
+                engine::DefaultLocalSearch,
             )
             .learn_indices(1, |_| false, &[], &config())?
         };
@@ -613,4 +618,99 @@ mod explicit_tree_output {
 
         check(&hypothesis, &mut Vec::new());
     }
+}
+
+#[test]
+fn a_replaced_local_policy_reaches_recovery_and_preserves_its_failure_source() {
+    use engine::{BracketAnchor, BracketHint, LocalProbe, LocalSearchPolicy};
+    use std::{cell::Cell, error::Error as _, io, rc::Rc};
+
+    struct FailedPolicy(Rc<Cell<usize>>);
+
+    impl LocalSearchPolicy for FailedPolicy {
+        fn anchors(
+            &mut self,
+            _: &[Vec<usize>],
+            _: usize,
+        ) -> Result<Vec<BracketAnchor>, engine::InferenceError> {
+            self.0.set(self.0.get() + 1);
+            Err(engine::InferenceError::callback(io::Error::other(
+                "selected local policy failed",
+            )))
+        }
+
+        fn roles(
+            &mut self,
+            alphabet: usize,
+            positives: &[Vec<usize>],
+            hints: &[BracketHint],
+            balanced: &dyn Fn(&[usize], &[Role]) -> bool,
+        ) -> Result<Vec<Vec<Role>>, engine::InferenceError> {
+            engine::DefaultLocalSearch.roles(alphabet, positives, hints, balanced)
+        }
+
+        fn separators(
+            &mut self,
+            alphabet: usize,
+            positives: &[Vec<usize>],
+        ) -> Result<Vec<usize>, engine::InferenceError> {
+            engine::DefaultLocalSearch.separators(alphabet, positives)
+        }
+
+        fn propose(
+            &mut self,
+            input: &LocalProbe<'_>,
+        ) -> Result<Option<Vec<usize>>, engine::InferenceError> {
+            engine::DefaultLocalSearch.propose(input)
+        }
+    }
+
+    let calls = Rc::new(Cell::new(0));
+    let kernel = kernel::ExactKernel;
+    let learner = engine::Learner::new(
+        &kernel,
+        engine::LinearTreeFactory,
+        engine::FunctionSearch::new(|_: &engine::SearchStart<'_>| Ok(Vec::new())),
+        ExhaustiveSolver,
+        engine::EnumeratingExplorer,
+        engine::DefaultLocalSearch,
+    )
+    .with_local_search(FailedPolicy(calls.clone()))
+    .with_tree_learner(engine::LinearTreeFactory);
+    let mut physical = 0;
+    let result = learner
+        .learn_indices(
+            1,
+            |word| {
+                physical += 1;
+                word == [0]
+            },
+            &[vec![0]],
+            &LearningConfig {
+                rank: 1,
+                ..config()
+            },
+        )
+        .expect("configuration and seed shape are valid");
+
+    assert_eq!(calls.get(), 1);
+    assert_eq!(result.stats().mq, physical);
+
+    let engine::Termination::Failed(error) = result.stop_reason() else {
+        panic!("a failed local policy must remain a run failure");
+    };
+    let mut cause = error.source();
+    let mut preserved = false;
+
+    while let Some(error) = cause {
+        preserved |= error
+            .downcast_ref::<io::Error>()
+            .is_some_and(|error| error.to_string() == "selected local policy failed");
+        cause = error.source();
+    }
+
+    assert!(
+        preserved,
+        "the concrete policy error must survive recovery and result conversion"
+    );
 }

@@ -32,7 +32,9 @@ struct View<'r, 'o, 'k, K: Kernel, A: TreeAutomaton + 'k> {
     kernel: &'k K,
     parent: &'r crate::session::Shared<'o, 'k, K, A>,
     limits: Limits,
-    mq: usize,
+    observations: usize,
+    fresh_mq: usize,
+    observation_limit: usize,
     expires: Duration,
     raw: BTreeMap<Vec<usize>, bool>,
     positives: Vec<(usize, Vec<usize>)>,
@@ -75,7 +77,7 @@ fn ask<'k, K: Kernel, A: TreeAutomaton + 'k>(
         return Ok(v);
     }
 
-    if view.mq >= view.limits.mq {
+    if view.observations >= view.observation_limit {
         return Err(RunError::Stopped(StopReason::StructuralSlice));
     }
 
@@ -91,10 +93,11 @@ fn ask<'k, K: Kernel, A: TreeAutomaton + 'k>(
     }
 
     view.raw.insert(word.to_vec(), actual);
-    view.mq += 1;
+    view.observations += 1;
+    view.fresh_mq += usize::from(observation.fresh);
 
     if actual {
-        let i = view.mq;
+        let i = view.observations;
 
         view.positives.push((i, word.to_vec()));
     }
@@ -161,7 +164,7 @@ fn challenge<'k, K: Kernel, A: TreeAutomaton + 'k>(
 
     for w in seeds {
         for i in 0..w.len() {
-            for a in 0..h.model.roles().len() {
+            for a in 0..h.model().roles().len() {
                 let mut v = w.clone();
                 v[i] = a;
                 if let Some(ce) = test(v)? {
@@ -217,6 +220,7 @@ fn bootstrap_candidate<'k, K: Kernel, A: TreeAutomaton + 'k>(
     alphabet: usize,
     seeds: &[Vec<usize>],
     report: &mut SeedReport,
+    local_search: &mut dyn crate::LocalSearchPolicy,
 ) -> RunResult<Option<Hyp<'k, K>>> {
     let backend = rt.kernel;
     let d = search::context_search::discover(seeds, |w| ask(rt, w).map_err(search::Error::from))?;
@@ -226,6 +230,7 @@ fn bootstrap_candidate<'k, K: Kernel, A: TreeAutomaton + 'k>(
         &pre,
         |w| ask(rt, w).map_err(inference::Error::from),
         backend,
+        local_search,
     )?;
     let roles = inference::role_candidates::propose_with_kernel(
         alphabet,
@@ -312,8 +317,8 @@ fn bootstrap_candidate<'k, K: Kernel, A: TreeAutomaton + 'k>(
         }
 
         tracing::debug!(
-            event = "publication", method = "checkpoint", rank = h.model.rank(),
-            roles = ?h.model.roles(), mq = rt.mq,
+            event = "publication", method = "checkpoint", rank = h.model().rank(),
+            roles = ?h.model().roles(), mq = rt.fresh_mq, observations = rt.observations,
             "Structural model published"
         );
     }
@@ -367,15 +372,15 @@ fn refit_factor<'k, K: Kernel, A: TreeAutomaton + 'k>(
 
     let positives: Vec<_> = rt.positives.iter().map(|(_, w)| w.clone()).collect();
 
-    let mut assignments = vec![previous.model.roles().to_vec()];
+    let mut assignments = vec![previous.model().roles().to_vec()];
 
     for roles in inference::role_candidates::propose_with_kernel(
-        previous.model.roles().len(),
+        previous.model().roles().len(),
         &positives,
         &[],
         backend,
     ) {
-        if roles != previous.model.roles() {
+        if roles != previous.model().roles() {
             assignments.push(roles);
         }
     }
@@ -508,17 +513,17 @@ fn find_anchors<'k, K: Kernel, A: TreeAutomaton + 'k>(
     let extra = alphabet
         .saturating_mul(alphabet)
         .saturating_mul(2)
-        .min(limits.mq / DISCOVERY_MQ_DIVISOR);
+        .min(rt.observation_limit / DISCOVERY_MQ_DIVISOR);
 
-    while rt.mq < limits.mq {
+    while rt.observations < rt.observation_limit {
         let positive = ask(rt, &word)?;
-        let mq = rt.mq;
+        let observations = rt.observations;
 
         if positive {
-            first.get_or_insert(mq);
+            first.get_or_insert(observations);
         }
 
-        if first.is_some_and(|start| mq - start >= extra) {
+        if first.is_some_and(|start| observations - start >= extra) {
             break;
         }
 
@@ -533,7 +538,8 @@ fn find_anchors<'k, K: Kernel, A: TreeAutomaton + 'k>(
         return Err(RunError::Stopped(StopReason::NoPositiveWithinBudget));
     }
 
-    let allowance = (limits.mq.saturating_sub(rt.mq) / DISCOVERY_MQ_DIVISOR).min(ANCHOR_MQ_CAP);
+    let allowance = (rt.observation_limit.saturating_sub(rt.observations) / DISCOVERY_MQ_DIVISOR)
+        .min(ANCHOR_MQ_CAP);
     let mut remaining = allowance;
 
     'sources: for base in &anchors {
@@ -581,6 +587,7 @@ fn search_structure<'k, K: Kernel, A: TreeAutomaton + 'k>(
     alphabet: usize,
     supplied: &[Vec<usize>],
     report: &mut SeedReport,
+    local_search: &mut dyn crate::LocalSearchPolicy,
 ) -> RunResult<Option<Hyp<'k, K>>> {
     let backend = rt.kernel;
     let mut basis = search::substitution_grammar::ContextBasis::default();
@@ -591,20 +598,26 @@ fn search_structure<'k, K: Kernel, A: TreeAutomaton + 'k>(
         supplied.to_vec()
     };
 
-    let discovered_mq = if supplied.is_empty() { rt.mq } else { 0 };
+    let discovered_mq = if supplied.is_empty() { rt.fresh_mq } else { 0 };
+    let discovered_observations = if supplied.is_empty() {
+        rt.observations
+    } else {
+        0
+    };
 
     let mut current = if supplied.is_empty() {
         None
     } else {
-        bootstrap_candidate(rt, alphabet, &anchors, report)?
+        bootstrap_candidate(rt, alphabet, &anchors, report, local_search)?
     };
 
     let mut premodel = serde_json::Value::Null;
 
     if current.is_none() {
-        let before = rt.mq;
-        let budget =
-            (rt.limits.mq.saturating_sub(before) / GRAMMAR_MQ_DIVISOR).min(GRAMMAR_WAVE_MQ_CAP);
+        let before = rt.observations;
+        let fresh_before = rt.fresh_mq;
+        let budget = (rt.observation_limit.saturating_sub(before) / GRAMMAR_MQ_DIVISOR)
+            .min(GRAMMAR_WAVE_MQ_CAP);
 
         let evidence = search::substitution_grammar::search_adaptive_with_kernel(
             alphabet,
@@ -627,11 +640,12 @@ fn search_structure<'k, K: Kernel, A: TreeAutomaton + 'k>(
         premodel = serde_json::json!({
             "initial_anchors": initial_count,
             "expanded_anchors": anchors.len(),
-            "fresh_mq": rt.mq - before,
+            "fresh_mq": rt.fresh_mq - fresh_before,
+            "observations": rt.observations - before,
             "verified_positives": positive_count,
         });
         drop(evidence);
-        current = bootstrap_candidate(rt, alphabet, &anchors, report)?;
+        current = bootstrap_candidate(rt, alphabet, &anchors, report, local_search)?;
     }
 
     if let Some(h) = &current {
@@ -655,12 +669,14 @@ fn search_structure<'k, K: Kernel, A: TreeAutomaton + 'k>(
                 break;
             };
 
-            let (before, budget) = (rt.mq, (rt.limits.mq - rt.mq) / 2);
+            let before = rt.observations;
+            let fresh_before = rt.fresh_mq;
+            let budget = (rt.observation_limit - rt.observations) / 2;
 
             let evidence = search::substitution_grammar::search_adaptive_with_kernel(
                 alphabet,
                 &anchors,
-                Some(h.model.as_ref()),
+                Some(h.model()),
                 budget.min(search::substitution_grammar::MAX_QUERIES),
                 &mut basis,
                 |w| ask(rt, w).map_err(search::Error::from),
@@ -671,11 +687,13 @@ fn search_structure<'k, K: Kernel, A: TreeAutomaton + 'k>(
                 return Err(error.into());
             }
 
-            let physical = rt.mq - before;
+            let physical = rt.fresh_mq - fresh_before;
+            let observations = rt.observations - before;
 
             let info = serde_json::json!({
                 "anchors": anchors.len(),
                 "fresh_mq": physical,
+                "observations": observations,
                 "callback_attempts": evidence.callback_attempts,
                 "queries": evidence.queries,
                 "seed_queries": evidence.seed_queries,
@@ -701,6 +719,7 @@ fn search_structure<'k, K: Kernel, A: TreeAutomaton + 'k>(
                 event = "grammar",
                 anchors = anchors.len(),
                 fresh_mq = physical,
+                observations,
                 matrix_factors = evidence.matrix_factor_count,
                 matrix_contexts = evidence.matrix_context_count,
                 matrix_cells = evidence.matrix_cells_observed,
@@ -755,6 +774,7 @@ fn search_structure<'k, K: Kernel, A: TreeAutomaton + 'k>(
     report.context_search = Some(serde_json::json!({
         "generator": "aligned-substitution-grammar-v2",
         "discovery_mq": discovered_mq,
+        "discovery_observations": discovered_observations,
         "premodel": premodel,
         "bootstrap": bootstrap,
         "waves": waves,
@@ -768,8 +788,8 @@ fn search_structure<'k, K: Kernel, A: TreeAutomaton + 'k>(
         }
 
         tracing::debug!(
-            event = "publication", method = "grammar", rank = h.model.rank(),
-            roles = ?h.model.roles(), mq = rt.mq,
+            event = "publication", method = "grammar", rank = h.model().rank(),
+            roles = ?h.model().roles(), mq = rt.fresh_mq, observations = rt.observations,
             "Structural model published"
         );
     }
@@ -781,14 +801,15 @@ pub(crate) fn recover<'k, K: Kernel, A: TreeAutomaton + 'k>(
     global: &crate::session::Shared<'_, 'k, K, A>,
     alphabet: usize,
     seeds: &[Vec<usize>],
+    local_search: &mut dyn crate::LocalSearchPolicy,
 ) -> RunResult<(Option<Hyp<'k, K>>, String)> {
     let r = global.borrow();
-    let mut limits = r.limits.clone();
+    let limits = r.limits.clone();
     let free_time = limits.wall.saturating_sub(r.start.elapsed());
     let expires = limits.wall - free_time / TERMINAL_RESERVE_DIVISOR;
     let remaining = limits.mq.saturating_sub(r.stats.mq);
 
-    limits.mq = remaining - remaining / TERMINAL_RESERVE_DIVISOR as usize;
+    let observation_limit = remaining - remaining / TERMINAL_RESERVE_DIVISOR as usize;
 
     let kernel = r.kernel;
 
@@ -798,7 +819,9 @@ pub(crate) fn recover<'k, K: Kernel, A: TreeAutomaton + 'k>(
         kernel,
         parent: global,
         limits,
-        mq: 0,
+        observations: 0,
+        fresh_mq: 0,
+        observation_limit,
         expires,
         raw: BTreeMap::new(),
         positives: Vec::new(),
@@ -816,7 +839,7 @@ pub(crate) fn recover<'k, K: Kernel, A: TreeAutomaton + 'k>(
     }
 
     let mut report = SeedReport::default();
-    let attempt = search_structure(&mut rt, alphabet, seeds, &mut report);
+    let attempt = search_structure(&mut rt, alphabet, seeds, &mut report, local_search);
 
     let audited = attempt.and_then(|candidate| match candidate {
         Some(h) => {

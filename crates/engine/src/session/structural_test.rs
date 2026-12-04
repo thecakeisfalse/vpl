@@ -34,7 +34,9 @@ fn structural_candidates_must_fit_the_global_ledger_and_survive_later_probes() {
         kernel: r.borrow().kernel,
         parent: &r,
         limits,
-        mq: 0,
+        observations: 0,
+        fresh_mq: 0,
+        observation_limit: 2,
         expires: Duration::from_secs(8),
         raw: BTreeMap::new(),
         positives: vec![],
@@ -68,7 +70,21 @@ fn structural_candidates_must_fit_the_global_ledger_and_survive_later_probes() {
     assert!(checkpoint(&mut view, &all).unwrap());
     assert!(ask(&mut view, &[0]).unwrap());
     assert_eq!(r.borrow().stats.mq, 1);
+    assert_eq!(
+        view.fresh_mq, 0,
+        "a globally cached answer is not a fresh MQ"
+    );
     assert!(!ask(&mut view, &[]).unwrap());
     assert_eq!(r.borrow().stats.mq, 2);
     assert!(view.checkpoint.is_none());
+    assert_eq!(view.observations, 2);
+    assert_eq!(view.fresh_mq, 1);
+    assert!(matches!(
+        ask(&mut view, &[0, 0]),
+        Err(RunError::Stopped(StopReason::StructuralSlice)),
+    ));
+    assert!(ask(&mut view, &[0]).expect("the local cached label remains available"));
+    assert_eq!(view.observations, 2);
+    assert_eq!(view.fresh_mq, 1);
+    assert_eq!(r.borrow().stats.mq, 2);
 }

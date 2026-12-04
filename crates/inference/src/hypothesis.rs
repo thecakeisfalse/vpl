@@ -9,8 +9,7 @@ use std::rc::Rc;
 /// A checked word hypothesis and the observation rank retained when it was fitted.
 #[derive(Debug)]
 pub struct TreeHypothesis<A: TreeAutomaton> {
-    /// Immutable word interpretation shared by publications and snapshots.
-    pub model: Rc<VpaHypothesis<A>>,
+    model: Rc<VpaHypothesis<A>>,
     rank: usize,
 }
 
@@ -40,6 +39,21 @@ impl<A: TreeAutomaton> TreeHypothesis<A> {
         let model = VpaHypothesis::from_automaton(roles, automaton)?;
 
         Ok(Self::from_model(model, rank))
+    }
+
+    /// Borrow the checked word interpretation without exposing its ownership.
+    pub fn model(&self) -> &VpaHypothesis<A> {
+        self.model.as_ref()
+    }
+
+    /// Retain the immutable interpretation for an independently owned snapshot.
+    pub fn share_model(&self) -> Rc<VpaHypothesis<A>> {
+        Rc::clone(&self.model)
+    }
+
+    /// Transfer the retained interpretation without copying model coefficients.
+    pub fn into_model(self) -> Rc<VpaHypothesis<A>> {
+        self.model
     }
 
     /// Rank of the observation basis at publication, distinct from an explicit state count.
@@ -78,10 +92,7 @@ impl<'k, K: Kernel> TreeHypothesis<LinearTreeAutomaton<'k, K>> {
         let model = Model::rejecting(kernel, alphabet_size)
             .expect("the learner alphabet was validated before construction");
 
-        Self {
-            model: Rc::new(model),
-            rank: 0,
-        }
+        Self::from_model(model, 0)
     }
 
     /// Evaluate an operation whose sorts and operands were checked by inference.

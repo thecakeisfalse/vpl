@@ -84,7 +84,7 @@ impl<'k, K: Kernel + 'k> Observations<'k, K> for TestObservations<'k, K> {
         self.state.borrow().paid.get(word).copied()
     }
 
-    async fn query(&self, term: Id) -> Result<bool> {
+    async fn query(&self, term: TermId) -> Result<bool> {
         self.checkpoint().await?;
 
         let word_limit = self.limits().word;
@@ -333,7 +333,11 @@ fn well_matched_domain_zeroes_unmatched_operations_and_certifies_only_prepared_g
 fn every_refinement_checkpoint_propagates_interruption_without_committing_the_snapshot() {
     fn prepared<'k>(
         source: &TestObservations<'k, ExactKernel>,
-    ) -> (LinearTreeLearner, LinearTreeAutomaton<'k, ExactKernel>, Id) {
+    ) -> (
+        LinearTreeLearner,
+        LinearTreeAutomaton<'k, ExactKernel>,
+        TermId,
+    ) {
         let mut basis = source.seed(vec![Role::Internal], TermDomain::General, &[]);
 
         run(basis.prepare(source)).unwrap();
@@ -547,7 +551,7 @@ mod replaceable_learning {
             &self,
             source: &impl Observations<'k, K>,
             automaton: &TableAutomaton,
-        ) -> Result<Option<Id>> {
+        ) -> Result<Option<TermId>> {
             for word in [vec![], vec![0]] {
                 if source.paid(&word).is_some_and(|label| {
                     model::Eta::new(&[Role::Internal])
@@ -568,8 +572,8 @@ mod replaceable_learning {
             &self,
             source: &impl Observations<'k, K>,
             automaton: &TableAutomaton,
-            term: Id,
-        ) -> Result<Option<Id>> {
+            term: TermId,
+        ) -> Result<Option<TermId>> {
             let word = source.with_arena(|arena| arena.query_word(term, 100))?;
             let actual = source.query(term).await?;
             let predicted = model::Eta::new(&[Role::Internal])
@@ -583,7 +587,7 @@ mod replaceable_learning {
             &mut self,
             source: &impl Observations<'k, K>,
             automaton: &TableAutomaton,
-            term: Id,
+            term: TermId,
         ) -> Result<()> {
             let word = source.with_arena(|arena| arena.query_word(term, 100))?;
             let actual = source.query(term).await?;

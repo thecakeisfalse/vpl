@@ -17,7 +17,7 @@ use crate::config::Limits;
 use crate::run_error::{RunError, RunResult, StopReason};
 use crate::session::population::Portfolio;
 use inference::hypothesis::TreeHypothesis;
-use inference::tree::{Arena, Id};
+use inference::tree::{Arena, TermId};
 use kernel::{Kernel, Role};
 use model::TreeAutomaton;
 use std::{
@@ -257,7 +257,7 @@ impl<'o, 'k, K: Kernel, A: TreeAutomaton + 'k> Runtime<'o, 'k, K, A> {
     pub(super) fn publication_audit<B: TreeAutomaton>(
         &mut self,
         h: &TreeHypothesis<B>,
-    ) -> RunResult<Option<Id>> {
+    ) -> RunResult<Option<TermId>> {
         self.check()?;
 
         let mut ce = None;
@@ -276,7 +276,7 @@ impl<'o, 'k, K: Kernel, A: TreeAutomaton + 'k> Runtime<'o, 'k, K, A> {
 
         if let Some(w) = ce {
             self.arena
-                .encode(&w, h.model.roles())
+                .encode(&w, h.model().roles())
                 .map(Some)
                 .map_err(RunError::from)
         } else {
@@ -315,7 +315,7 @@ pub(super) async fn tick<'k, K: Kernel, A: TreeAutomaton + 'k>(
 
 pub(super) async fn mq<'k, K: Kernel, A: TreeAutomaton + 'k>(
     rt: &Shared<'_, 'k, K, A>,
-    t: Id,
+    t: TermId,
 ) -> RunResult<bool> {
     tick(rt).await?;
 

@@ -20,11 +20,11 @@ fn exported_tensors_match_canonical_tree_evaluation() {
         let mut next = Vec::new();
 
         for word in frontier {
-            let tree = arena.encode(&word, h.model.roles()).unwrap();
+            let tree = arena.encode(&word, h.model().roles()).unwrap();
 
             use model::TreeAutomaton;
 
-            let automaton = h.model.automaton();
+            let automaton = h.model().automaton();
             let state = arena.fold(tree, 0, |operation, children| {
                 automaton.transition(operation, children).unwrap()
             });

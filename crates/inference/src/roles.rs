@@ -103,29 +103,59 @@ pub struct RoleProblem<'a> {
 impl RoleProblem<'_> {
     /// Check shapes and bound coefficient magnitudes before any solver operation.
     pub fn validate(&self) -> Result<(), SolverError> {
-        let bad = |message: &str| Err(SolverError(message.into()));
+        let sorts =
+            model::sort_count(self.alphabet_size).ok_or(SolverError::SortCountOverflow {
+                alphabet_size: self.alphabet_size,
+            })?;
 
-        let sorts = model::sort_count(self.alphabet_size)
-            .ok_or_else(|| SolverError("solver_problem_sort_count_overflow".into()))?;
-
-        if self.excluded.iter().any(|t| t.len() != self.alphabet_size) {
-            return bad("solver_problem_exclusion");
+        for (exclusion, roles) in self.excluded.iter().enumerate() {
+            if roles.len() != self.alphabet_size {
+                return Err(SolverError::ExclusionLength {
+                    exclusion,
+                    expected: self.alphabet_size,
+                    actual: roles.len(),
+                });
+            }
         }
 
-        for bound in self.bounds {
-            if bound.sort >= sorts || bound.guard.call.is_some_and(|c| c >= self.alphabet_size) {
-                return bad("solver_problem_guard");
+        for (bound_index, bound) in self.bounds.iter().enumerate() {
+            if bound.sort >= sorts {
+                return Err(SolverError::BoundSort {
+                    bound: bound_index,
+                    sort: bound.sort,
+                    sort_count: sorts,
+                });
             }
 
-            for row in &bound.guard.rows {
+            if let Some(symbol) = bound.guard.call
+                && symbol >= self.alphabet_size
+            {
+                return Err(SolverError::GuardCall {
+                    bound: bound_index,
+                    symbol,
+                    alphabet_size: self.alphabet_size,
+                });
+            }
+
+            for (row_index, row) in bound.guard.rows.iter().enumerate() {
+                if row.len() != self.alphabet_size {
+                    return Err(SolverError::RowLength {
+                        bound: bound_index,
+                        row: row_index,
+                        expected: self.alphabet_size,
+                        actual: row.len(),
+                    });
+                }
+
                 let magnitude = row
                     .iter()
                     .try_fold(0u128, |n, x| n.checked_add(x.unsigned_abs()));
 
-                if row.len() != self.alphabet_size
-                    || magnitude.is_none_or(|n| n > i128::MAX as u128)
-                {
-                    return bad("solver_problem_coefficients");
+                if magnitude.is_none_or(|n| n > i128::MAX as u128) {
+                    return Err(SolverError::CoefficientMagnitude {
+                        bound: bound_index,
+                        row: row_index,
+                    });
                 }
             }
         }
@@ -176,9 +206,93 @@ pub enum SolveOutcome {
 }
 
 /// Adapter or input failure, distinct from UNSAT and incomplete search.
-#[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
-#[error("{0}")]
-pub struct SolverError(pub String);
+#[derive(Debug, thiserror::Error)]
+pub enum SolverError {
+    /// The alphabet cannot be represented by the signature sort layout.
+    #[error("sort count overflows for alphabet size {alphabet_size}")]
+    SortCountOverflow {
+        /// Requested alphabet size.
+        alphabet_size: usize,
+    },
+    /// An excluded assignment has a different alphabet length.
+    #[error("excluded assignment {exclusion} has length {actual}, expected {expected}")]
+    ExclusionLength {
+        /// Position of the excluded assignment.
+        exclusion: usize,
+        /// Required alphabet length.
+        expected: usize,
+        /// Supplied assignment length.
+        actual: usize,
+    },
+    /// A dimension bound names an absent signature sort.
+    #[error("bound {bound} names sort {sort}, but only {sort_count} sorts exist")]
+    BoundSort {
+        /// Position of the dimension bound.
+        bound: usize,
+        /// Supplied sort index.
+        sort: usize,
+        /// Number of available sorts.
+        sort_count: usize,
+    },
+    /// A guard names an absent call symbol.
+    #[error("bound {bound} names call {symbol} outside alphabet size {alphabet_size}")]
+    GuardCall {
+        /// Position of the dimension bound.
+        bound: usize,
+        /// Supplied symbol index.
+        symbol: usize,
+        /// Number of available symbols.
+        alphabet_size: usize,
+    },
+    /// A guard row has a different alphabet length.
+    #[error("guard row {row} of bound {bound} has length {actual}, expected {expected}")]
+    RowLength {
+        /// Position of the dimension bound.
+        bound: usize,
+        /// Position of the guard row.
+        row: usize,
+        /// Required alphabet length.
+        expected: usize,
+        /// Supplied row length.
+        actual: usize,
+    },
+    /// A guard row cannot be evaluated within checked i128 arithmetic.
+    #[error("guard row {row} of bound {bound} exceeds the coefficient magnitude limit")]
+    CoefficientMagnitude {
+        /// Position of the dimension bound.
+        bound: usize,
+        /// Position of the guard row.
+        row: usize,
+    },
+    /// The backend does not support the requested logic.
+    #[error("unsupported solver logic {logic}")]
+    UnsupportedLogic {
+        /// Requested SMT logic.
+        logic: &'static str,
+    },
+    /// The backend rejected an integer constant.
+    #[error("solver rejected integer coefficient {value}")]
+    InvalidCoefficient {
+        /// Original integer value, retained even if the backend returns no cause.
+        value: i128,
+    },
+    /// SAT was reported without a corresponding model.
+    #[error("solver returned SAT without a model")]
+    MissingModel,
+    /// A model omitted a role or assigned an invalid value.
+    #[error("solver returned an invalid assignment for symbol {symbol}")]
+    InvalidAssignment {
+        /// Position of the invalid role.
+        symbol: usize,
+    },
+    /// An implementation failed, preserving its original concrete cause.
+    #[error("{source}")]
+    Backend {
+        /// Original backend failure.
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
+}
 
 /// Replaceable solver over visibility constraints, with no membership access.
 ///

@@ -225,6 +225,7 @@ fn borrowed_kernel_is_used_for_audits_and_later_model_prediction() {
             search,
             engine::Z3Solver::default(),
             engine::EnumeratingExplorer,
+            engine::DefaultLocalSearch,
         )
         .learn_indices(
             1,
@@ -286,6 +287,7 @@ fn count_backend_failure_is_recorded_without_losing_paid_evidence() {
         search,
         engine::Z3Solver::default(),
         engine::EnumeratingExplorer,
+        engine::DefaultLocalSearch,
     )
     .learn_indices(
         1,
@@ -364,6 +366,7 @@ fn custom_search_produces_verified_counterexamples_and_stale_sessions_stop() {
         },
         engine::Z3Solver::default(),
         engine::EnumeratingExplorer,
+        engine::DefaultLocalSearch,
     );
 
     let result = learner
@@ -421,6 +424,7 @@ fn proposals_are_validated_deduplicated_and_not_mistaken_for_counterexamples() {
         search,
         engine::Z3Solver::default(),
         engine::EnumeratingExplorer,
+        engine::DefaultLocalSearch,
     )
     .learn_indices(
         1,
@@ -467,6 +471,7 @@ fn failed_optional_search_does_not_discard_a_working_model() {
         search,
         engine::Z3Solver::default(),
         engine::EnumeratingExplorer,
+        engine::DefaultLocalSearch,
     )
     .learn_indices(
         1,
@@ -785,6 +790,7 @@ fn cold_learner(
         engine::DirectedSearch,
         engine::Z3Solver::default(),
         ColdExplorer { words, starts },
+        engine::DefaultLocalSearch,
     )
 }
 
@@ -918,6 +924,7 @@ fn a_bootstrap_factory_failure_preserves_its_concrete_cause_without_querying() {
         engine::DirectedSearch,
         engine::Z3Solver::default(),
         engine::HybridExplorer,
+        engine::DefaultLocalSearch,
     )
     .learn_indices(
         1,

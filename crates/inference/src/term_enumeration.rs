@@ -1,7 +1,7 @@
 //! Bounded lazy enumeration of constructor shapes and representative assignments.
 
 use crate::error::{Error, Failure, Limit};
-use crate::tree::{Arena, Id, Op};
+use crate::tree::{Arena, Op, TermId};
 use crate::{EnumerationStep, Result, TermEnumeration};
 use kernel::MAX_DIMENSION;
 
@@ -20,7 +20,7 @@ struct Shape {
 /// Lazy constructor/representative enumeration with bounded administrative steps.
 pub struct Cursor {
     ops: Vec<Op>,
-    xs: Vec<Vec<Id>>,
+    xs: Vec<Vec<TermId>>,
     digits: Vec<usize>,
     shapes: Vec<Shape>,
     assignments: Option<Vec<usize>>,
@@ -50,7 +50,7 @@ impl Cursor {
     ///
     /// # Errors
     /// Rejects unsupported levels and enumeration arithmetic exhaustion.
-    pub fn new(ops: &[Op], level: usize, xs: &[Vec<Id>]) -> Result<Self> {
+    pub fn new(ops: &[Op], level: usize, xs: &[Vec<TermId>]) -> Result<Self> {
         if level == 0 || level > MAX_DIMENSION {
             return Err(Failure::Stopped(Limit::SlpLevelLimit).into());
         }

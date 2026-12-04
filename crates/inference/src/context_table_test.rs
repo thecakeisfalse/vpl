@@ -103,8 +103,11 @@ fn multi_call_recursive_and_paid_admission() {
             .as_ref()
             .unwrap_or_else(|| panic!("{:?}", r.stopped));
 
-        assert_eq!(h.model.dimensions().iter().sum::<usize>(), h.model.rank());
-        assert!(h.model.rank() <= 63);
+        assert_eq!(
+            h.model().dimensions().iter().sum::<usize>(),
+            h.model().rank()
+        );
+        assert!(h.model().rank() <= 63);
 
         let count = enumerate(5, 6, |w| assert_eq!(h.accepts(w), recursive(w), "{w:?}"));
 
@@ -252,8 +255,11 @@ fn thousands_of_repetitive_positive_rows_do_not_saturate_accesses() {
             .unwrap_or_else(|| panic!("{:?}", r.stopped));
 
         assert!(paid.iter().all(|(w, b)| h.accepts(w) == *b));
-        assert!(h.model.rank() <= 63 && h.model.dimensions().iter().all(|&d| d <= 63));
-        assert_eq!(h.model.dimensions().iter().sum::<usize>(), h.model.rank());
+        assert!(h.model().rank() <= 63 && h.model().dimensions().iter().all(|&d| d <= 63));
+        assert_eq!(
+            h.model().dimensions().iter().sum::<usize>(),
+            h.model().rank()
+        );
         assert!(r.access_words < 64);
         assert!(r.queries < 2000);
         assert!(h.accepts(&joined(&[1], &vec![2; 451], &[1])));

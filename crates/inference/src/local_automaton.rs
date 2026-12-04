@@ -2,6 +2,7 @@
 
 use crate::error::{Error, Failure, Limit};
 use crate::hypothesis::Hyp;
+use crate::local_policy::LocalGraph;
 use crate::tree::{Op, signature};
 use kernel::{Kernel, MAX_DIMENSION, Role};
 use std::collections::{BTreeMap, BTreeSet};
@@ -22,19 +23,6 @@ pub(crate) struct LocalAutomaton {
 impl LocalAutomaton {
     pub(crate) fn separator(&self) -> Option<usize> {
         self.separator
-    }
-
-    pub(crate) fn successors(&self, state: usize) -> impl Iterator<Item = (usize, usize)> + '_ {
-        self.delta
-            .get(state)
-            .into_iter()
-            .flatten()
-            .enumerate()
-            .filter_map(|(symbol, target)| target.map(|target| (symbol, target)))
-    }
-
-    pub(crate) fn is_accepting(&self, state: usize) -> bool {
-        self.ends.get(state).copied().unwrap_or(false)
     }
 
     pub(crate) fn from_positives(
@@ -390,6 +378,20 @@ impl LocalAutomaton {
                 final_vector: 1,
             },
         )
+    }
+}
+
+impl LocalGraph for LocalAutomaton {
+    fn initial_state(&self) -> usize {
+        0
+    }
+
+    fn transition(&self, state: usize, symbol: usize) -> Option<usize> {
+        self.delta.get(state)?.get(symbol).copied().flatten()
+    }
+
+    fn is_accepting(&self, state: usize) -> bool {
+        self.ends.get(state).copied().unwrap_or(false)
     }
 }
 

@@ -5,14 +5,39 @@ use crate::error::{Error, Failure, Limit};
 use kernel::Role;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Arena-local handle; only handles returned by the same arena may be supplied.
-pub type Id = usize;
+/// An arena-local term handle, distinct from symbol and sort indices.
+/// Handles must still belong to the arena supplied to each operation.
+///
+/// A symbol index cannot be used as a term handle:
+///
+/// ```compile_fail
+/// use inference::tree::{Arena, Op};
+///
+/// let mut arena = Arena::new(8, 8);
+/// let symbol = 0usize;
+/// let _ = arena.add(Op::Finish { module: 0 }, &[symbol]);
+/// ```
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Serialize)]
+#[serde(transparent)]
+pub struct TermId(usize);
+
+impl TermId {
+    /// The empty root prefix reserved by every arena.
+    pub const EMPTY: Self = Self(0);
+    /// The unique context hole reserved by every arena.
+    pub const HOLE: Self = Self(1);
+
+    /// Numeric position for diagnostics and serialized certificates.
+    pub fn index(self) -> usize {
+        self.0
+    }
+}
 
 struct StreamState {
     s: usize,
     entry: usize,
-    base: Id,
-    stack: Vec<(usize, Id, usize)>,
+    base: TermId,
+    stack: Vec<(usize, TermId, usize)>,
 }
 
 pub use model::{ModelOperation as Op, signature};
@@ -28,7 +53,7 @@ pub fn wm_op(op: Op) -> bool {
 #[derive(Clone, Debug)]
 struct Node {
     op: Op,
-    kids: Vec<Id>,
+    kids: Vec<TermId>,
     sort: Option<usize>,
     len: usize,
     height: usize,
@@ -40,7 +65,7 @@ pub struct Term {
     /// Constructor of the detached term.
     pub op: Op,
     /// Owned child handles in the original arena.
-    pub kids: Vec<Id>,
+    pub kids: Vec<TermId>,
     /// Checked output sort, or None for an ill-sorted term.
     pub sort: Option<usize>,
 }
@@ -49,7 +74,7 @@ pub struct Term {
 /// Handles are stable within this arena and must not be used with another arena.
 pub struct Arena {
     nodes: Vec<Node>,
-    index: BTreeMap<(Op, Vec<Id>), Id>,
+    index: BTreeMap<(Op, Vec<TermId>), TermId>,
     cap: usize,
     height_cap: usize,
 }
@@ -106,14 +131,14 @@ impl Arena {
         Ok(())
     }
 
-    fn fold_stream(&mut self, p: &StreamState, mut t: Id) -> Result<Id> {
+    fn fold_stream(&mut self, p: &StreamState, mut t: TermId) -> Result<TermId> {
         for &(s, base, c) in p.stack.iter().rev() {
             t = self.add(Op::PendingCall { module: s, call: c }, &[base, t])?;
         }
         Ok(t)
     }
 
-    fn finish_stream(&mut self, p: &StreamState) -> Result<Id> {
+    fn finish_stream(&mut self, p: &StreamState) -> Result<TermId> {
         let t = self.add(Op::Finish { module: p.s }, &[p.base])?;
         self.fold_stream(p, t)
     }
@@ -122,7 +147,7 @@ impl Arena {
     ///
     /// # Errors
     /// Returns symbol, sort, arena or height failures.
-    pub fn encode_fragment(&mut self, w: &[usize], roles: &[Role], sort: usize) -> Result<Id> {
+    pub fn encode_fragment(&mut self, w: &[usize], roles: &[Role], sort: usize) -> Result<TermId> {
         let s = sort / 2;
 
         if s > 0 && roles.get(s - 1) != Some(&Role::Call) {
@@ -167,7 +192,7 @@ impl Arena {
         v: &[usize],
         roles: &[Role],
         sort: usize,
-    ) -> Result<Id> {
+    ) -> Result<TermId> {
         if sort == 1 {
             if !u.is_empty() || !v.is_empty() {
                 return Err(Failure::Invariant {
@@ -176,7 +201,7 @@ impl Arena {
                 .into());
             }
 
-            return Ok(1);
+            return Ok(TermId::HOLE);
         }
 
         if sort == 0 {
@@ -190,7 +215,7 @@ impl Arena {
             let mut p = StreamState {
                 s: 0,
                 entry: 0,
-                base: 1,
+                base: TermId::HOLE,
                 stack: vec![],
             };
 
@@ -210,13 +235,13 @@ impl Arena {
         let mut p = StreamState {
             s: 0,
             entry: 0,
-            base: 0,
+            base: TermId::EMPTY,
             stack: vec![],
         };
 
         self.feed_stream(&mut p, u, roles)?;
 
-        if p.s != s || self.nodes[p.base].op != (Op::Empty { module: s }) {
+        if p.s != s || self.nodes[p.base.index()].op != (Op::Empty { module: s }) {
             return Err(Failure::Invariant {
                 operation: "transfer entry prefix",
             }
@@ -231,9 +256,9 @@ impl Arena {
                 .into());
             }
 
-            self.fold_stream(&p, 1)
+            self.fold_stream(&p, TermId::HOLE)
         } else {
-            p.base = 1;
+            p.base = TermId::HOLE;
             self.feed_stream(&mut p, v, roles)?;
             self.finish_stream(&p)
         }
@@ -241,12 +266,12 @@ impl Arena {
 
     fn visit_context(
         &self,
-        t: Id,
+        t: TermId,
         left: &mut Vec<usize>,
         right: &mut Vec<usize>,
         after: &mut bool,
     ) {
-        let n = &self.nodes[t];
+        let n = &self.nodes[t.index()];
         let push = |c, left: &mut Vec<usize>, right: &mut Vec<usize>, after: bool| {
             if after { right.push(c) } else { left.push(c) }
         };
@@ -284,15 +309,15 @@ impl Arena {
     ///
     /// # Panics
     /// The handle must belong to this arena.
-    pub fn split_context(&self, t: Id, max: usize) -> Result<(Vec<usize>, Vec<usize>)> {
-        if self.nodes[t].holes != 1 {
+    pub fn split_context(&self, t: TermId, max: usize) -> Result<(Vec<usize>, Vec<usize>)> {
+        if self.nodes[t.index()].holes != 1 {
             return Err(Failure::Invariant {
                 operation: "transfer context holes",
             }
             .into());
         }
 
-        if self.nodes[t].len > max {
+        if self.nodes[t.index()].len > max {
             return Err(Failure::Stopped(Limit::WordLimit).into());
         }
 
@@ -314,12 +339,12 @@ impl Arena {
     ///
     /// # Panics
     /// Every child handle must belong to this arena.
-    pub fn operation_type(&self, op: Op, kids: &[Id]) -> Option<usize> {
+    pub fn operation_type(&self, op: Op, kids: &[TermId]) -> Option<usize> {
         if kids.len() != op.arity()
             || !kids
                 .iter()
                 .zip(op.input_sorts())
-                .all(|(&id, sort)| self.nodes[id].sort == Some(sort))
+                .all(|(&id, sort)| self.nodes[id.index()].sort == Some(sort))
         {
             return None;
         }
@@ -340,8 +365,8 @@ impl Arena {
     ///
     /// # Panics
     /// The handle must belong to this arena.
-    pub fn decompose(&self, id: Id) -> Term {
-        let node = &self.nodes[id];
+    pub fn decompose(&self, id: TermId) -> Term {
+        let node = &self.nodes[id.index()];
 
         Term {
             op: node.op,
@@ -354,16 +379,16 @@ impl Arena {
     ///
     /// # Panics
     /// The handle must belong to this arena.
-    pub fn sort(&self, id: Id) -> Option<usize> {
-        self.nodes[id].sort
+    pub fn sort(&self, id: TermId) -> Option<usize> {
+        self.nodes[id.index()].sort
     }
 
     /// Check whether a term is ground and has the requested representative sort.
     ///
     /// # Panics
     /// The handle must belong to this arena.
-    pub fn is_representative(&self, id: Id, sort: usize) -> bool {
-        let node = &self.nodes[id];
+    pub fn is_representative(&self, id: TermId, sort: usize) -> bool {
+        let node = &self.nodes[id.index()];
 
         node.holes == 0 && node.sort == Some(sort)
     }
@@ -372,10 +397,10 @@ impl Arena {
     ///
     /// # Panics
     /// The root handle must belong to this arena.
-    pub fn is_well_matched(&self, root: Id) -> bool {
+    pub fn is_well_matched(&self, root: TermId) -> bool {
         self.subtrees(root)
             .into_iter()
-            .all(|id| wm_op(self.nodes[id].op))
+            .all(|id| wm_op(self.nodes[id.index()].op))
     }
 
     /// Decode a ground full-word term suitable for membership observation.
@@ -385,15 +410,15 @@ impl Arena {
     ///
     /// # Panics
     /// The handle must belong to this arena.
-    pub fn query_word(&self, id: Id, max: usize) -> Result<Vec<usize>> {
-        if self.nodes[id].holes != 0 {
+    pub fn query_word(&self, id: TermId, max: usize) -> Result<Vec<usize>> {
+        if self.nodes[id.index()].holes != 0 {
             return Err(Failure::Invariant {
                 operation: "query hole",
             }
             .into());
         }
 
-        if self.nodes[id].sort != Some(1) {
+        if self.nodes[id.index()].sort != Some(1) {
             return Err(Failure::Invariant {
                 operation: "non output observation",
             }
@@ -404,31 +429,45 @@ impl Arena {
     }
 
     /// Stable, dependency-ordered export of precisely the requested tree support.
-    pub fn certificate_nodes(&self, roots: impl IntoIterator<Item = Id>) -> Vec<(Id, Op, Vec<Id>)> {
+    pub fn certificate_nodes(
+        &self,
+        roots: impl IntoIterator<Item = TermId>,
+    ) -> Vec<(TermId, Op, Vec<TermId>)> {
         let ids = roots
             .into_iter()
             .flat_map(|root| self.subtrees(root))
             .collect::<BTreeSet<_>>();
 
         ids.into_iter()
-            .map(|id| (id, self.nodes[id].op, self.nodes[id].kids.clone()))
+            .map(|id| {
+                (
+                    id,
+                    self.nodes[id.index()].op,
+                    self.nodes[id.index()].kids.clone(),
+                )
+            })
             .collect()
     }
 
     /// Interpret well-sorted terms without exposing the arena's storage or metadata.
-    pub fn fold<T: Copy>(&self, root: Id, invalid: T, mut apply: impl FnMut(Op, &[T]) -> T) -> T {
+    pub fn fold<T: Copy>(
+        &self,
+        root: TermId,
+        invalid: T,
+        mut apply: impl FnMut(Op, &[T]) -> T,
+    ) -> T {
         fn visit<T: Copy>(
             arena: &Arena,
-            id: Id,
+            id: TermId,
             invalid: T,
             apply: &mut impl FnMut(Op, &[T]) -> T,
-            memo: &mut BTreeMap<Id, T>,
+            memo: &mut BTreeMap<TermId, T>,
         ) -> T {
             if let Some(&value) = memo.get(&id) {
                 return value;
             }
 
-            let node = &arena.nodes[id];
+            let node = &arena.nodes[id.index()];
 
             if node.sort.is_none() {
                 return invalid;
@@ -477,7 +516,7 @@ impl Arena {
     ///
     /// # Panics
     /// Every child handle must belong to this arena.
-    pub fn add(&mut self, op: Op, kids: &[Id]) -> Result<Id> {
+    pub fn add(&mut self, op: Op, kids: &[TermId]) -> Result<TermId> {
         if kids.len() != op.arity() {
             return Err(Failure::Arity.into());
         }
@@ -494,7 +533,7 @@ impl Arena {
 
         let height = 1 + kids
             .iter()
-            .map(|&i| self.nodes[i].height)
+            .map(|&i| self.nodes[i.index()].height)
             .max()
             .unwrap_or(0);
 
@@ -505,7 +544,7 @@ impl Arena {
         let holes = if op == Op::Hole {
             1
         } else {
-            kids.iter().map(|&i| self.nodes[i].holes).sum()
+            kids.iter().map(|&i| self.nodes[i.index()].holes).sum()
         };
 
         if holes > 1 {
@@ -520,10 +559,10 @@ impl Arena {
 
         let len = kids
             .iter()
-            .fold(own, |n, &i| n.saturating_add(self.nodes[i].len));
+            .fold(own, |n, &i| n.saturating_add(self.nodes[i.index()].len));
         let sort = self.operation_type(op, kids);
 
-        let id = self.nodes.len();
+        let id = TermId(self.nodes.len());
 
         self.nodes.push(Node {
             op,
@@ -537,12 +576,17 @@ impl Arena {
         Ok(id)
     }
 
-    fn plug_term(&mut self, c: Id, t: Id, memo: &mut BTreeMap<Id, Id>) -> Result<Id> {
-        if self.nodes[c].holes == 0 {
+    fn plug_term(
+        &mut self,
+        c: TermId,
+        t: TermId,
+        memo: &mut BTreeMap<TermId, TermId>,
+    ) -> Result<TermId> {
+        if self.nodes[c.index()].holes == 0 {
             return Ok(c);
         }
 
-        if c == 1 {
+        if c == TermId::HOLE {
             return Ok(t);
         }
 
@@ -550,7 +594,7 @@ impl Arena {
             return Ok(v);
         }
 
-        let n = self.nodes[c].clone();
+        let n = self.nodes[c.index()].clone();
         let mut kids = vec![];
 
         for k in n.kids {
@@ -570,16 +614,16 @@ impl Arena {
     ///
     /// # Panics
     /// Both handles must belong to this arena.
-    pub fn plug(&mut self, c: Id, t: Id) -> Result<Id> {
-        if self.nodes[c].holes != 1 {
+    pub fn plug(&mut self, c: TermId, t: TermId) -> Result<TermId> {
+        if self.nodes[c.index()].holes != 1 {
             return Err(Failure::NotContext.into());
         }
 
         self.plug_term(c, t, &mut BTreeMap::new())
     }
 
-    fn decode_into(&self, t: Id, w: &mut Vec<usize>) {
-        let n = &self.nodes[t];
+    fn decode_into(&self, t: TermId, w: &mut Vec<usize>) {
+        let n = &self.nodes[t.index()];
 
         match n.op {
             Op::Empty { .. } => (),
@@ -614,16 +658,16 @@ impl Arena {
     ///
     /// # Panics
     /// The handle must belong to this arena.
-    pub fn decode(&self, t: Id, max: usize) -> Result<Vec<usize>> {
-        if self.nodes[t].holes != 0 {
+    pub fn decode(&self, t: TermId, max: usize) -> Result<Vec<usize>> {
+        if self.nodes[t.index()].holes != 0 {
             return Err(Failure::QueryHasHole.into());
         }
 
-        if self.nodes[t].len > max {
+        if self.nodes[t.index()].len > max {
             return Err(Failure::Stopped(Limit::WordLimit).into());
         }
 
-        let mut w = Vec::with_capacity(self.nodes[t].len);
+        let mut w = Vec::with_capacity(self.nodes[t.index()].len);
 
         self.decode_into(t, &mut w);
         Ok(w)
@@ -633,7 +677,7 @@ impl Arena {
     ///
     /// # Errors
     /// Rejects out-of-alphabet symbols and bounded arena construction failures.
-    pub fn encode(&mut self, w: &[usize], roles: &[Role]) -> Result<Id> {
+    pub fn encode(&mut self, w: &[usize], roles: &[Role]) -> Result<TermId> {
         model::Eta::new(roles)
             .fold(w, |operation, children| self.add(operation, children))
             .map_err(|error| match error {
@@ -642,12 +686,12 @@ impl Arena {
             })
     }
 
-    fn collect_subtrees(&self, t: Id, seen: &mut BTreeSet<Id>, out: &mut Vec<Id>) {
+    fn collect_subtrees(&self, t: TermId, seen: &mut BTreeSet<TermId>, out: &mut Vec<TermId>) {
         if !seen.insert(t) {
             return;
         }
 
-        for &k in &self.nodes[t].kids {
+        for &k in &self.nodes[t.index()].kids {
             self.collect_subtrees(k, seen, out);
         }
 
@@ -658,7 +702,7 @@ impl Arena {
     ///
     /// # Panics
     /// The root handle must belong to this arena.
-    pub fn subtrees(&self, t: Id) -> Vec<Id> {
+    pub fn subtrees(&self, t: TermId) -> Vec<TermId> {
         let mut out = vec![];
 
         self.collect_subtrees(t, &mut BTreeSet::new(), &mut out);
@@ -669,20 +713,20 @@ impl Arena {
     ///
     /// # Panics
     /// All roots must belong to this arena.
-    pub fn support(&self, roots: &[Id]) -> Vec<(usize, Role)> {
+    pub fn support(&self, roots: &[TermId]) -> Vec<(usize, Role)> {
         let mut out = BTreeSet::new();
 
         for &t in roots {
             for i in self.subtrees(t) {
-                out.extend(self.nodes[i].op.requirements());
+                out.extend(self.nodes[i.index()].op.requirements());
             }
         }
 
         out.into_iter().collect()
     }
 
-    fn resolve_context_sort(&self, c: Id, output: usize) -> Option<usize> {
-        let node = &self.nodes[c];
+    fn resolve_context_sort(&self, c: TermId, output: usize) -> Option<usize> {
+        let node = &self.nodes[c.index()];
 
         if node.op == Op::Hole {
             return Some(output);
@@ -695,9 +739,9 @@ impl Arena {
         let mut answer = None;
 
         for (&kid, s) in node.kids.iter().zip(node.op.input_sorts()) {
-            if self.nodes[kid].holes == 1 {
+            if self.nodes[kid.index()].holes == 1 {
                 answer = Some(self.resolve_context_sort(kid, s)?);
-            } else if self.nodes[kid].sort != Some(s) {
+            } else if self.nodes[kid.index()].sort != Some(s) {
                 return None;
             }
         }
@@ -709,8 +753,8 @@ impl Arena {
     ///
     /// # Panics
     /// The handle must belong to this arena.
-    pub fn context_sort(&self, c: Id) -> Option<usize> {
-        if self.nodes[c].holes != 1 {
+    pub fn context_sort(&self, c: TermId) -> Option<usize> {
+        if self.nodes[c.index()].holes != 1 {
             return None;
         }
 

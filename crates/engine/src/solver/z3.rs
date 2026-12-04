@@ -35,7 +35,7 @@ impl RoleSolver for Z3Solver {
         problem.validate()?;
 
         let solver = Solver::new_for_logic("QF_LIA")
-            .ok_or_else(|| SolverError("z3_unsupported_logic".into()))?;
+            .ok_or_else(|| SolverError::UnsupportedLogic { logic: "QF_LIA" })?;
         let mut params = Params::new();
 
         params.set_u32(
@@ -93,8 +93,12 @@ impl RoleSolver for Z3Solver {
                     .zip(&deltas)
                     .filter(|(c, _)| **c != 0)
                     .map(|(coefficient, delta)| {
-                        let coefficient = Int::from_str(&coefficient.to_string())
-                            .map_err(|_| SolverError("z3_bad_coefficient".into()))?;
+                        let coefficient =
+                            Int::from_str(&coefficient.to_string()).map_err(|()| {
+                                SolverError::InvalidCoefficient {
+                                    value: *coefficient,
+                                }
+                            })?;
                         Ok(coefficient * delta)
                     })
                     .collect::<Result<Vec<_>, SolverError>>()?;
@@ -129,15 +133,16 @@ impl RoleSolver for Z3Solver {
             SatResult::Sat => {
                 let model = solver
                     .get_model()
-                    .ok_or_else(|| SolverError("z3_missing_model".into()))?;
+                    .ok_or_else(|| SolverError::MissingModel)?;
                 let assignment = roles
                     .iter()
-                    .map(|role| {
+                    .enumerate()
+                    .map(|(symbol, role)| {
                         model
                             .eval(role, true)
                             .and_then(|value| value.as_u64())
                             .and_then(Role::from_code)
-                            .ok_or_else(|| SolverError("z3_invalid_model".into()))
+                            .ok_or_else(|| SolverError::InvalidAssignment { symbol })
                     })
                     .collect::<Result<Vec<_>, _>>()?;
 

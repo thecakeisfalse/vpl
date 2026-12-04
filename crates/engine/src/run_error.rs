@@ -142,7 +142,7 @@ pub enum RunError {
     Search(#[source] search::Error),
     /// The role-solver adapter failed.
     #[error("{0}")]
-    Solver(#[from] crate::SolverError),
+    Solver(#[source] SharedError<crate::SolverError>),
     /// The acquisition proposal state failed.
     #[error("{0}")]
     Acquisition(#[source] SharedError<dyn std::error::Error + Send + Sync>),
@@ -198,6 +198,12 @@ impl From<inference::Error> for RunError {
         }
 
         Self::Inference(error)
+    }
+}
+
+impl From<crate::SolverError> for RunError {
+    fn from(error: crate::SolverError) -> Self {
+        Self::Solver(error.into())
     }
 }
 

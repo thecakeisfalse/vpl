@@ -278,6 +278,7 @@ version = "0.1.0"
 name = "vpl-inference"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "thiserror",
  "tracing",
  "vpl-gf2",

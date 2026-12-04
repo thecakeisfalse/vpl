@@ -94,3 +94,35 @@ fn a_numeric_alphabet_with_unrepresentable_sort_layout_is_rejected() {
     assert!(problem.validate().is_err());
     assert!(!problem.allows(&[]));
 }
+
+#[test]
+fn invalid_problem_details_and_backend_causes_are_preserved() {
+    use std::{error::Error as _, io};
+
+    let problem = RoleProblem {
+        alphabet_size: 1,
+        rank_limit: 2,
+        excluded: &[vec![Role::Internal, Role::Call]],
+        bounds: &[],
+    };
+
+    assert!(matches!(
+        problem.validate(),
+        Err(SolverError::ExclusionLength {
+            exclusion: 0,
+            expected: 1,
+            actual: 2
+        }),
+    ));
+
+    let error = SolverError::Backend {
+        source: Box::new(io::Error::other("transport failed")),
+    };
+
+    assert!(
+        error
+            .source()
+            .is_some_and(|source| source.is::<io::Error>())
+    );
+    assert_eq!(error.to_string(), "transport failed");
+}

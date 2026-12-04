@@ -7,7 +7,7 @@ use crate::{
         GuardedDimension, RoleBound, RoleGuard as Guard, SelectedDimension, select_dimensions,
         within_rank,
     },
-    tree::{Arena, Op},
+    tree::{Arena, Op, TermId},
 };
 use kernel::{Kernel, MAX_DIMENSION, Role};
 use std::{
@@ -26,7 +26,7 @@ pub struct RankCertificate {
     /// Packed rows of the labelled observation matrix.
     pub basis: Vec<u64>,
     /// Arena-local roots needed to reconstruct the witness.
-    pub roots: Vec<usize>,
+    pub roots: Vec<TermId>,
     /// Component indices and their witnessed dimensions.
     pub components: Vec<(usize, usize)>,
 }
@@ -517,7 +517,7 @@ impl<'k, K: Kernel> Database<'k, K> {
         let mut rows = 0;
 
         xs[1].push(arena.encode(seed, theta)?);
-        es[1].push(1);
+        es[1].push(TermId::HOLE);
 
         for (s, index) in best.into_iter().enumerate() {
             if s == 1 {
@@ -636,7 +636,7 @@ impl<'k, K: Kernel> Database<'k, K> {
 fn seed_clause(arena: &mut Arena, a: usize, w: &[usize]) -> Result<RankCertificate> {
     let theta = vec![Role::Internal; a];
     let x = arena.encode(w, &theta)?;
-    let mut e = 1;
+    let mut e = TermId::HOLE;
 
     for &c in w {
         e = arena.add(
@@ -650,7 +650,7 @@ fn seed_clause(arena: &mut Arena, a: usize, w: &[usize]) -> Result<RankCertifica
 
     e = arena.add(Op::Finish { module: 0 }, &[e])?;
 
-    let roots = vec![0, x, e, 1];
+    let roots = vec![TermId::EMPTY, x, e, TermId::HOLE];
     let support = arena.support(&roots);
 
     Ok(RankCertificate {

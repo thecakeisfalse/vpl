@@ -154,7 +154,7 @@ mod rank_recovery_tests {
         }
 
         xs[1].push(arena.encode(&[], &[Role::Internal]).unwrap());
-        es[1].push(1);
+        es[1].push(crate::TermId::HOLE);
 
         let mut slots = crate::session::population::Portfolio::default();
 
@@ -212,7 +212,7 @@ mod rank_recovery_tests {
                 .expect("retained basis must reach audited publication")
                 .hyp;
 
-            assert_eq!(h.model.rank(), period + 1);
+            assert_eq!(h.model().rank(), period + 1);
             assert!(r.raw.iter().all(|(w, &v)| h.accepts(w) == v));
 
             for len in 0..3 * period {
@@ -261,7 +261,7 @@ mod rank_recovery_tests {
             checked_revision = p.revision;
 
             if !refuted {
-                assert_eq!(p.hyp.model.rank(), 2);
+                assert_eq!(p.hyp.model().rank(), 2);
                 assert!(!p.hyp.accepts(&vec![0; period]));
                 assert!(
                     rt.borrow_mut()
@@ -286,7 +286,7 @@ mod rank_recovery_tests {
                     .unwrap();
             }
 
-            if rt.borrow().slots[0].published.is_some() && p.hyp.model.rank() > 32 {
+            if rt.borrow().slots[0].published.is_some() && p.hyp.model().rank() > 32 {
                 completed = true;
                 assert!(
                     (0..4 * period).all(|len| p.hyp.accepts(&vec![0; len]) == (len % period == 0))

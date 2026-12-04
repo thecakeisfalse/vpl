@@ -26,7 +26,7 @@ use crate::solver::Metrics;
 use inference::RoleSolver;
 use inference::hypothesis::TreeHypothesis;
 use inference::rank_certificates::{Database, Transfer, TransferredBasis};
-use inference::tree::{Arena, Id, Op};
+use inference::tree::{Arena, Op, TermId};
 use inference::{Basis, RankCertificate, TermDomain, VpaTreeLearning};
 use model::TreeAutomaton;
 use std::{
@@ -58,7 +58,7 @@ pub struct Outcome<A: TreeAutomaton> {
     pub elapsed_us: u128,
     pub nodes: usize,
     pub clauses: Vec<RankCertificate>,
-    pub certificate_nodes: Vec<(Id, Op, Vec<Id>)>,
+    pub certificate_nodes: Vec<(TermId, Op, Vec<TermId>)>,
     pub slot_summary: Vec<(Vec<Role>, usize, Option<Termination>)>,
     pub slot_dimensions: Vec<Vec<usize>>,
     pub slot_branches: Vec<usize>,
@@ -243,6 +243,7 @@ pub(crate) struct RunPorts<
     pub tree_learning: &'s F,
     pub role_solver: &'s mut dyn RoleSolver,
     pub strategy: Box<dyn crate::CounterexampleSearch>,
+    pub local_search: Box<dyn crate::LocalSearchPolicy + 'k>,
     pub explorer: Option<Box<dyn crate::Explorer<'k, F::Automaton> + 'k>>,
     pub bootstrap: Box<dyn crate::Explorer<'k, F::Automaton> + 'k>,
 }
@@ -270,6 +271,7 @@ fn run_recovery<
         tree_learning,
         role_solver,
         strategy,
+        local_search,
         explorer,
         bootstrap,
     } = ports;
@@ -315,7 +317,7 @@ fn run_recovery<
     let mut stop = None;
     let mut positive = None;
     let mut fatal = false;
-    let mut recovery = Recovery::new(tree_learning.recovery_adapter());
+    let mut recovery = Recovery::new(tree_learning.recovery_adapter(), local_search);
     let mut directed = SearchController::new(strategy);
     let mut admission = Admission::default();
     let mut repaired = None;
@@ -366,7 +368,10 @@ fn run_recovery<
 
                     match x {
                         Ok(x) => {
-                            let context = rt.borrow_mut().arena.add(Op::Finish { module: 0 }, &[1]);
+                            let context = rt
+                                .borrow_mut()
+                                .arena
+                                .add(Op::Finish { module: 0 }, &[TermId::HOLE]);
 
                             match context {
                                 Ok(e) => {
@@ -375,8 +380,8 @@ fn run_recovery<
                                         basis: Basis::from_components(
                                             vec![],
                                             TermDomain::General,
-                                            vec![vec![0], vec![x]],
-                                            vec![vec![e], vec![1]],
+                                            vec![vec![TermId::EMPTY], vec![x]],
+                                            vec![vec![e], vec![TermId::HOLE]],
                                         ),
                                         disabled: false,
                                         published: Some(Published {
@@ -1122,7 +1127,7 @@ fn run_recovery<
         .iter()
         .filter(|s| !s.disabled)
         .filter_map(|s| s.published.as_ref().map(|p| (p, s.branch)))
-        .min_by_key(|(p, b)| (p.hyp.rank(), p.hyp.model.roles().to_vec(), *b));
+        .min_by_key(|(p, b)| (p.hyp.rank(), p.hyp.model().roles().to_vec(), *b));
 
     let (hyp, level) = if fatal {
         (None, 0)

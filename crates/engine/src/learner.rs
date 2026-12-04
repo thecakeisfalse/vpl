@@ -10,12 +10,13 @@ pub struct Learner<'k, K: Kernel, F: VpaTreeLearning<'k, K>> {
     tree_learning: F,
     search: Box<dyn crate::CounterexampleSearch>,
     solver: Box<dyn crate::RoleSolver>,
+    local_search: Box<dyn crate::LocalSearchPolicy + 'k>,
     explorer: Option<Box<dyn crate::Explorer<'k, F::Automaton> + 'k>>,
     bootstrap: Box<dyn crate::Explorer<'k, F::Automaton> + 'k>,
 }
 
 impl<'k, K: Kernel, F: VpaTreeLearning<'k, K>> Learner<'k, K, F> {
-    /// Inject mathematics, counterexample search, role solving and cold word search.
+    /// Inject mathematics, word search, role solving, bootstrap and local proposals.
     /// The selected representation determines whether the result borrows the kernel.
     /// The oracle is used only during the run.
     pub fn new(
@@ -24,12 +25,14 @@ impl<'k, K: Kernel, F: VpaTreeLearning<'k, K>> Learner<'k, K, F> {
         search: impl crate::CounterexampleSearch + 'static,
         solver: impl crate::RoleSolver + 'static,
         bootstrap: impl crate::Explorer<'k, F::Automaton> + 'k,
+        local_search: impl crate::LocalSearchPolicy + 'k,
     ) -> Self {
         Self {
             kernel,
             tree_learning,
             search: Box::new(search),
             solver: Box::new(solver),
+            local_search: Box::new(local_search),
             explorer: None,
             bootstrap: Box::new(bootstrap),
         }
@@ -48,6 +51,7 @@ impl<'k, K: Kernel, F: VpaTreeLearning<'k, K>> Learner<'k, K, F> {
             tree_learning,
             search: self.search,
             solver: self.solver,
+            local_search: self.local_search,
             explorer: self.explorer,
             bootstrap: self.bootstrap,
         }
@@ -56,6 +60,12 @@ impl<'k, K: Kernel, F: VpaTreeLearning<'k, K>> Learner<'k, K, F> {
     /// Install a run-level word explorer; no concrete algorithm is selected by learner.
     pub fn with_explorer(mut self, explorer: impl crate::Explorer<'k, F::Automaton> + 'k) -> Self {
         self.explorer = Some(Box::new(explorer));
+        self
+    }
+
+    /// Replace local fitting proposals while retaining paid-query and admission control.
+    pub fn with_local_search(mut self, policy: impl crate::LocalSearchPolicy + 'k) -> Self {
+        self.local_search = Box::new(policy);
         self
     }
 
@@ -125,6 +135,7 @@ impl<'k, K: Kernel, F: VpaTreeLearning<'k, K>> Learner<'k, K, F> {
                 tree_learning: &self.tree_learning,
                 role_solver: self.solver.as_mut(),
                 strategy: self.search,
+                local_search: self.local_search,
                 explorer: self.explorer,
                 bootstrap: self.bootstrap,
             },

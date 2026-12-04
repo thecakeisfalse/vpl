@@ -1,7 +1,7 @@
 //! GF(2) fitting, refinement and rank evidence for a fixed visibility partition.
 
 use crate::error::{Error, Failure, Limit};
-use crate::tree::{Id, Op, signature, wm_op};
+use crate::tree::{Op, TermId, signature, wm_op};
 use crate::{
     Basis, Enumeration, FitEvent, Observations, RankCertificate, RecoveryAdapter, RefinementKind,
     Result, TermDomain, TreeLearner, TreeLearnerFactory, VpaTreeLearning,
@@ -117,7 +117,7 @@ impl LinearTreeLearner {
         &self,
         source: &impl Observations<'k, K>,
         hypothesis: &LinearTreeAutomaton<'k, K>,
-    ) -> Result<Option<Id>> {
+    ) -> Result<Option<TermId>> {
         let grids = self.prepared()?;
         for (sort, xs) in self.basis.representatives.iter().enumerate() {
             for (i, &x) in xs.iter().enumerate() {
@@ -145,8 +145,8 @@ impl LinearTreeLearner {
         &self,
         source: &impl Observations<'k, K>,
         hypothesis: &LinearTreeAutomaton<'k, K>,
-        term: Id,
-    ) -> Result<Option<Id>> {
+        term: TermId,
+    ) -> Result<Option<TermId>> {
         self.prepared()?;
 
         let sort = source
@@ -173,7 +173,7 @@ impl LinearTreeLearner {
         &mut self,
         source: &impl Observations<'k, K>,
         hypothesis: &LinearTreeAutomaton<'k, K>,
-        term: Id,
+        term: TermId,
     ) -> Result<()> {
         let grids = self.prepared.take().ok_or(Failure::Invariant {
             operation: "basis not prepared",
@@ -301,7 +301,7 @@ impl<'k, K: Kernel + 'k> TreeLearner<'k, K> for LinearTreeLearner {
         &self,
         source: &impl Observations<'k, K>,
         automaton: &Self::Automaton,
-    ) -> Result<Option<Id>> {
+    ) -> Result<Option<TermId>> {
         Self::grid_counterexample(self, source, automaton).await
     }
 
@@ -309,8 +309,8 @@ impl<'k, K: Kernel + 'k> TreeLearner<'k, K> for LinearTreeLearner {
         &self,
         source: &impl Observations<'k, K>,
         automaton: &Self::Automaton,
-        term: Id,
-    ) -> Result<Option<Id>> {
+        term: TermId,
+    ) -> Result<Option<TermId>> {
         Self::term_counterexample(self, source, automaton, term).await
     }
 
@@ -318,7 +318,7 @@ impl<'k, K: Kernel + 'k> TreeLearner<'k, K> for LinearTreeLearner {
         &mut self,
         source: &impl Observations<'k, K>,
         automaton: &Self::Automaton,
-        term: Id,
+        term: TermId,
     ) -> Result<()> {
         Self::refine(self, source, automaton, term).await
     }
@@ -334,8 +334,8 @@ impl<'k, K: Kernel + 'k> TreeLearner<'k, K> for LinearTreeLearner {
 
 async fn observe_row<'k, K: Kernel + 'k>(
     source: &impl Observations<'k, K>,
-    term: Id,
-    contexts: &[Id],
+    term: TermId,
+    contexts: &[TermId],
 ) -> Result<Vector> {
     let mut row = Vector::zeros(contexts.len()).map_err(kernel::Error::from)?;
 
@@ -351,8 +351,8 @@ async fn observe_row<'k, K: Kernel + 'k>(
 
 async fn blocks<'k, K: Kernel + 'k>(
     source: &impl Observations<'k, K>,
-    xs: &[Vec<Id>],
-    es: &[Vec<Id>],
+    xs: &[Vec<TermId>],
+    es: &[Vec<TermId>],
 ) -> Result<Vec<ObservationBlock>> {
     if xs.len() != es.len() {
         return Err(Failure::Invariant {
@@ -429,8 +429,8 @@ fn block_diagonal(bs: &[ObservationBlock]) -> Result<Vec<u64>> {
 async fn fitted_row<'k, K: Kernel + 'k>(
     source: &impl Observations<'k, K>,
     op: Op,
-    kids: &[Id],
-    es: &[Id],
+    kids: &[TermId],
+    es: &[TermId],
     inverse: &Matrix,
 ) -> Result<u64> {
     if source
@@ -452,8 +452,8 @@ async fn fitted_row<'k, K: Kernel + 'k>(
 async fn fit<'k, K: Kernel + 'k>(
     source: &impl Observations<'k, K>,
     theta: &[Role],
-    xs: &[Vec<Id>],
-    es: &[Vec<Id>],
+    xs: &[Vec<TermId>],
+    es: &[Vec<TermId>],
     bs: &[ObservationBlock],
     wm: bool,
 ) -> Result<LinearTreeAutomaton<'k, K>> {
@@ -512,7 +512,7 @@ async fn fit<'k, K: Kernel + 'k>(
 fn hvalue<'k, K: Kernel + 'k>(
     source: &impl Observations<'k, K>,
     h: &LinearTreeAutomaton<'k, K>,
-    t: Id,
+    t: TermId,
 ) -> bool {
     source.with_arena(|arena| arena.sort(t)) == Some(1) && h.is_accepting(&hvector(source, h, t))
 }
@@ -520,7 +520,7 @@ fn hvalue<'k, K: Kernel + 'k>(
 fn hvector<'k, K: Kernel + 'k>(
     source: &impl Observations<'k, K>,
     h: &LinearTreeAutomaton<'k, K>,
-    t: Id,
+    t: TermId,
 ) -> u64 {
     source.with_arena(|arena| {
         arena.fold(t, 0, |operation, children| {
@@ -534,9 +534,9 @@ async fn refine<'k, K: Kernel + 'k>(
     source: &impl Observations<'k, K>,
     h: &LinearTreeAutomaton<'k, K>,
     roles: &[Role],
-    z: Id,
-    xs: &mut [Vec<Id>],
-    es: &mut [Vec<Id>],
+    z: TermId,
+    xs: &mut [Vec<TermId>],
+    es: &mut [Vec<TermId>],
     bs: &[ObservationBlock],
 ) -> Result<()> {
     let actual = source.query(z).await?;
@@ -601,7 +601,7 @@ async fn refine<'k, K: Kernel + 'k>(
             [a] => (
                 *a,
                 node.kids[0],
-                source.with_arena(|arena| arena.add(node.op, &[1]))?,
+                source.with_arena(|arena| arena.add(node.op, &[TermId::HOLE]))?,
             ),
             [a, b] => {
                 let x = node.kids[0];
@@ -626,7 +626,7 @@ async fn refine<'k, K: Kernel + 'k>(
                     (
                         *a,
                         x,
-                        source.with_arena(|arena| arena.add(node.op, &[1, y]))?,
+                        source.with_arena(|arena| arena.add(node.op, &[TermId::HOLE, y]))?,
                     )
                 } else {
                     let mut found = None;
@@ -651,7 +651,9 @@ async fn refine<'k, K: Kernel + 'k>(
                             found = Some((
                                 *b,
                                 y,
-                                source.with_arena(|arena| arena.add(node.op, &[basis, 1]))?,
+                                source.with_arena(|arena| {
+                                    arena.add(node.op, &[basis, TermId::HOLE])
+                                })?,
                             ));
                             break;
                         }

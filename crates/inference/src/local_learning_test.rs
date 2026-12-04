@@ -1,6 +1,8 @@
 use super::*;
+use crate::DefaultLocalSearch;
 use crate::error::Error;
 use kernel::Role;
+use std::collections::BTreeSet;
 
 fn nested(w: &[usize]) -> bool {
     let mut depth = 0;
@@ -59,23 +61,23 @@ fn active_visibility_exports_audited_recursive_hyp() {
 
     for model in &result.hypotheses {
         assert_eq!(
-            model.model.rank(),
-            model.model.dimensions().iter().sum::<usize>()
+            model.model().rank(),
+            model.model().dimensions().iter().sum::<usize>()
         );
-        assert!(model.model.rank() <= 63);
+        assert!(model.model().rank() <= 63);
     }
 
     assert!(
         result
             .hypotheses
             .iter()
-            .any(|h| h.model.roles() == [Role::Call, Role::Return, Role::Internal])
+            .any(|h| h.model().roles() == [Role::Call, Role::Return, Role::Internal])
     );
 
     let h = result
         .hypotheses
         .iter()
-        .find(|h| h.model.roles() == [Role::Call, Role::Return, Role::Internal])
+        .find(|h| h.model().roles() == [Role::Call, Role::Return, Role::Internal])
         .unwrap();
 
     assert!(h.accepts(&[0, 0, 0, 2, 1, 1, 1]));
@@ -102,7 +104,12 @@ fn quotient_local_dfa_preserves_boundary_and_paid_negatives() {
 fn projected_separator_remembers_preceding_atom_and_enforces_placement() {
     let positives = vec![vec![0, 4, 1], vec![2, 4, 3]];
 
-    assert!(separator_candidates(5, &positives).contains(&4));
+    assert!(
+        DefaultLocalSearch
+            .separators(5, &positives)
+            .expect("the default policy is infallible")
+            .contains(&4)
+    );
 
     let local = LocalAutomaton::from_positives(5, &positives, Some(4));
 
@@ -153,5 +160,94 @@ fn search(
     evidence: &[(Vec<usize>, bool)],
     probe: impl FnMut(&[usize]) -> Result<bool, Error>,
 ) -> Result<SearchResult<'static, kernel::ExactKernel>, Error> {
-    search_with_kernel(alphabet_size, evidence, probe, &kernel::ExactKernel)
+    search_with_kernel(
+        alphabet_size,
+        evidence,
+        probe,
+        &kernel::ExactKernel,
+        &mut DefaultLocalSearch,
+    )
+}
+
+#[test]
+fn custom_local_policy_is_validated_and_actual_refutations_remove_its_models() -> Result<(), Error>
+{
+    use crate::{BracketAnchor, LocalProbe, LocalSearchPolicy};
+
+    #[derive(Default)]
+    struct Policy {
+        attempts: Vec<usize>,
+    }
+
+    impl LocalSearchPolicy for Policy {
+        fn anchors(&mut self, _: &[Vec<usize>], _: usize) -> Result<Vec<BracketAnchor>, Error> {
+            Ok(vec![
+                BracketAnchor {
+                    word: vec![0, 1, 0],
+                    call_position: 0,
+                    return_position: usize::MAX,
+                },
+                BracketAnchor {
+                    word: vec![0, 1],
+                    call_position: 0,
+                    return_position: 1,
+                },
+            ])
+        }
+
+        fn roles(
+            &mut self,
+            alphabet: usize,
+            positives: &[Vec<usize>],
+            _: &[crate::BracketHint],
+            balanced: &dyn Fn(&[usize], &[Role]) -> bool,
+        ) -> Result<Vec<Vec<Role>>, Error> {
+            let roles = vec![Role::Internal; alphabet];
+
+            assert!(positives.iter().all(|word| balanced(word, &roles)));
+            Ok(vec![vec![], roles])
+        }
+
+        fn separators(&mut self, _: usize, _: &[Vec<usize>]) -> Result<Vec<usize>, Error> {
+            Ok(vec![usize::MAX])
+        }
+
+        fn propose(&mut self, input: &LocalProbe<'_>) -> Result<Option<Vec<usize>>, Error> {
+            self.attempts.push(input.attempt);
+            assert!((input.predict)(&[0]));
+            assert!(
+                input
+                    .graph
+                    .transition(input.graph.initial_state(), 0)
+                    .is_some()
+            );
+
+            Ok(Some(match input.attempt {
+                0 => vec![usize::MAX],
+                1 => vec![0; input.word_limit + 1],
+                _ => vec![0],
+            }))
+        }
+    }
+
+    let mut policy = Policy::default();
+    let mut queried = vec![];
+    let result = search_with_kernel(
+        2,
+        &[(vec![0, 1, 0], true)],
+        |word| {
+            queried.push(word.to_vec());
+            Ok(word == [0, 1, 0])
+        },
+        &kernel::ExactKernel,
+        &mut policy,
+    )?;
+
+    assert_eq!(queried, [vec![0]]);
+    assert_eq!(policy.attempts, [0, 1, 2]);
+    assert_eq!(result.queries, 1);
+    assert_eq!(result.rejected_models, 1);
+    assert!(result.hypotheses.is_empty());
+    assert!(result.bracket_hints.is_empty());
+    Ok(())
 }

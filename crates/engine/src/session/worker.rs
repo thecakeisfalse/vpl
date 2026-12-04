@@ -5,7 +5,7 @@ use crate::session::scheduling::recovery_slot_ceiling;
 use crate::session::{Shared, mq, tick};
 use inference::Limit as InferenceLimit;
 use inference::hypothesis::TreeHypothesis;
-use inference::tree::{Arena, Id};
+use inference::tree::{Arena, TermId};
 use inference::{
     Basis, EnumerationStep, FitEvent, FitLimits, RankCertificate, RefinementKind,
     Result as InferenceResult, TermEnumeration, TreeLearner, TreeProposal,
@@ -40,7 +40,7 @@ impl<'k, K: Kernel, A: TreeAutomaton + 'k> inference::Observations<'k, K>
         self.0.borrow().raw.get(word).copied()
     }
 
-    async fn query(&self, term: Id) -> InferenceResult<bool> {
+    async fn query(&self, term: TermId) -> InferenceResult<bool> {
         mq(self.0, term).await.map_err(inference::Error::from)
     }
 
@@ -69,7 +69,7 @@ fn pending_counterexample<'k, K: Kernel, A: TreeAutomaton + 'k>(
     rt: &Shared<'_, 'k, K, A>,
     id: usize,
     h: &TreeHypothesis<A>,
-) -> RunResult<Option<Id>> {
+) -> RunResult<Option<TermId>> {
     let message = rt.borrow_mut().slots.take_refutation(id);
 
     if let Some(w) = message {
@@ -81,7 +81,7 @@ fn pending_counterexample<'k, K: Kernel, A: TreeAutomaton + 'k>(
         if h.accepts(&w) != v {
             return r
                 .arena
-                .encode(&w, h.model.roles())
+                .encode(&w, h.model().roles())
                 .map(Some)
                 .map_err(RunError::from);
         }
@@ -139,7 +139,7 @@ where
 
                 tracing::debug!(
                     event = "publication", slot = id, revision = rev,
-                    rank = h.rank(), roles = ?h.model.roles(),
+                    rank = h.rank(), roles = ?h.model().roles(),
                     mq = r.stats.mq, polls = r.stats.polls,
                     elapsed_us = r.start.elapsed().as_micros(),
                     "Model published"
@@ -173,7 +173,7 @@ where
                         EnumerationStep::Pending => continue,
                         EnumerationStep::Term(term) => {
                             ce = learner
-                                .term_counterexample(&source, h.model.automaton(), term)
+                                .term_counterexample(&source, h.model().automaton(), term)
                                 .await?;
 
                             if ce.is_some() {
@@ -192,7 +192,7 @@ where
         learner
             .refine(
                 &source,
-                h.model.automaton(),
+                h.model().automaton(),
                 ce.ok_or(RunError::Invariant {
                     operation: "missing ce",
                 })?,

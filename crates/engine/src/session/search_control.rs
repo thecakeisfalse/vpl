@@ -122,9 +122,9 @@ impl<A: TreeAutomaton> SearchController<A> {
                 .filter_map(|(id, s)| s.published.as_ref().map(|p| (id, s.branch, p)))
                 .filter(|(id, _, p)| !self.started.contains(&(*id, p.revision)))
                 .min_by(|(ai, ab, a), (bi, bb, b)| {
-                    (a.hyp.rank(), a.hyp.model.roles(), ab, ai).cmp(&(
+                    (a.hyp.rank(), a.hyp.model().roles(), ab, ai).cmp(&(
                         b.hyp.rank(),
-                        b.hyp.model.roles(),
+                        b.hyp.model().roles(),
                         bb,
                         bi,
                     ))
@@ -310,7 +310,7 @@ impl<'o, 'k, K: Kernel, A: TreeAutomaton> ExplorationCorpus<A> for Runtime<'o, '
                 slot: index,
                 revision: published.revision,
             },
-            model: published.hyp.model.clone(),
+            model: published.hyp.share_model(),
         })
     }
 }

@@ -2,6 +2,7 @@
 
 use crate::run_error::RunError;
 use crate::{Error, LearningStats, RankCertificate, SeedReport, SolverMetrics, session::run};
+use inference::tree::TermId;
 use kernel::Role;
 use model::{ModelOperation, TreeAutomaton, VpaHypothesis};
 use std::result::Result;
@@ -33,13 +34,13 @@ impl<A: TreeAutomaton> LearningResult<A> {
                 .hyp
                 .take()
                 .map(|hyp| {
-                    if hyp.model.alphabet_size() != alphabet_size {
+                    if hyp.model().alphabet_size() != alphabet_size {
                         return Err(Error::InvalidModel {
                             reason: "model alphabet differs from learner alphabet",
                         });
                     }
 
-                    Ok(hyp.model)
+                    Ok(hyp.into_model())
                 })
                 .transpose()?;
 
@@ -146,7 +147,7 @@ impl<A: TreeAutomaton> LearningResult<A> {
     }
 
     /// Original certificate arena node identifiers, operations and children.
-    pub fn certificate_nodes(&self) -> &[(usize, ModelOperation, Vec<usize>)] {
+    pub fn certificate_nodes(&self) -> &[(TermId, ModelOperation, Vec<TermId>)] {
         &self.outcome.certificate_nodes
     }
 

@@ -1,6 +1,6 @@
 //! Replaceable fixed-role tree learning over paid observations.
 
-use crate::tree::{Arena, Id};
+use crate::tree::{Arena, TermId};
 use crate::{Basis, RankCertificate, Result};
 use kernel::Kernel;
 use model::TreeAutomaton;
@@ -55,7 +55,7 @@ pub trait Observations<'k, K: Kernel + 'k> {
     fn paid(&self, word: &[usize]) -> Option<bool>;
 
     /// Request a term observation, including the caller's query checkpoint.
-    fn query(&self, term: Id) -> impl Future<Output = Result<bool>>;
+    fn query(&self, term: TermId) -> impl Future<Output = Result<bool>>;
 
     /// Yield to the caller's scheduler and check its execution limits.
     fn checkpoint(&self) -> impl Future<Output = Result<()>>;
@@ -72,7 +72,7 @@ pub enum EnumerationStep {
     /// Administrative work completed without emitting a term.
     Pending,
     /// A term was interned in the supplied arena.
-    Term(Id),
+    Term(TermId),
 }
 
 /// Lazy term construction owned by a learning implementation.
@@ -117,22 +117,22 @@ pub trait TreeLearner<'k, K: Kernel + 'k> {
         &self,
         source: &impl Observations<'k, K>,
         automaton: &Self::Automaton,
-    ) -> impl Future<Output = Result<Option<Id>>>;
+    ) -> impl Future<Output = Result<Option<TermId>>>;
 
     /// Check a generated term through the implementation's distinguishing contexts.
     fn term_counterexample(
         &self,
         source: &impl Observations<'k, K>,
         automaton: &Self::Automaton,
-        term: Id,
-    ) -> impl Future<Output = Result<Option<Id>>>;
+        term: TermId,
+    ) -> impl Future<Output = Result<Option<TermId>>>;
 
     /// Incorporate a verified disagreement and invalidate previous preparation.
     fn refine(
         &mut self,
         source: &impl Observations<'k, K>,
         automaton: &Self::Automaton,
-        term: Id,
+        term: TermId,
     ) -> impl Future<Output = Result<()>>;
 
     /// Explain an exceeded implementation-specific size allowance.
@@ -198,7 +198,7 @@ pub enum TreeProposal<A, C> {
         /// The concrete selected tree representation.
         automaton: A,
         /// A verified discrepancy requiring refinement before publication.
-        counterexample: Option<Id>,
+        counterexample: Option<TermId>,
     },
 }
 

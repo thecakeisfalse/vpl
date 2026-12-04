@@ -51,7 +51,7 @@ impl Admission {
                 bounds,
             };
 
-            problem.validate().map_err(RunError::Solver)?;
+            problem.validate().map_err(RunError::from)?;
 
             let start = Instant::now();
 
@@ -76,7 +76,7 @@ impl Admission {
                     self.cursor = Some(vec![Role::Internal; a]);
                     self.switches += 1;
                 }
-                Err(e) => return Err(RunError::Solver(e)),
+                Err(e) => return Err(RunError::from(e)),
             }
         }
 
