@@ -13,8 +13,8 @@ use std::collections::BTreeMap;
 /// Observation rows and their inverse share the same preparation lifetime.
 #[derive(Debug)]
 struct ObservationBlock {
-    rows: Vec<u64>,
-    inverse: Vec<u64>,
+    rows: gf2::Matrix,
+    inverse: gf2::Matrix,
 }
 
 /// Linear observation learning with privately owned preparation caches.
@@ -123,7 +123,11 @@ impl LinearTreeLearner {
                 for (j, &e) in self.basis.contexts[sort].iter().enumerate() {
                     source.checkpoint().await?;
                     let query = source.with_arena(|arena| arena.plug(e, x))?;
-                    if hvalue(source, hypothesis, query) != (grids[sort].rows[i] >> j & 1 != 0) {
+                    let observed = grids[sort].rows.get(i, j).ok_or(Failure::Invariant {
+                        operation: "prepared grid shape",
+                    })?;
+
+                    if hvalue(source, hypothesis, query) != observed {
                         return Ok(Some(query));
                     }
                 }
@@ -393,16 +397,20 @@ async fn blocks<'k, K: Kernel + 'k>(
             b.push(row(source, x, &es[s]).await?);
         }
 
-        let inverse = source.kernel().invert(&b).map_err(Error::from_inversion)?;
+        let rows = gf2::Matrix::from_packed_rows(es[s].len(), b).map_err(kernel::Error::from)?;
+        let inverse = source
+            .kernel()
+            .invert(rows.as_view())
+            .map_err(Error::from_inversion)?;
 
-        all.push(ObservationBlock { rows: b, inverse });
+        all.push(ObservationBlock { rows, inverse });
     }
 
     Ok(all)
 }
 
 fn block_diagonal(bs: &[ObservationBlock]) -> Result<Vec<u64>> {
-    if bs.iter().map(|block| block.rows.len()).sum::<usize>() > MAX_DIMENSION {
+    if bs.iter().map(|block| block.rows.shape().0).sum::<usize>() > MAX_DIMENSION {
         return Err(Error::from(Limit::RankLimit));
     }
 
@@ -410,8 +418,8 @@ fn block_diagonal(bs: &[ObservationBlock]) -> Result<Vec<u64>> {
     let mut rows = vec![];
 
     for b in bs {
-        rows.extend(b.rows.iter().map(|r| r << offset));
-        offset += b.rows.len();
+        rows.extend(b.rows.rows().map(|row| row.bits() << offset));
+        offset += b.rows.shape().0;
     }
 
     Ok(rows)
@@ -422,7 +430,7 @@ async fn fitted_row<'k, K: Kernel + 'k>(
     op: Op,
     kids: &[Id],
     es: &[Id],
-    inverse: &[u64],
+    inverse: &gf2::Matrix,
 ) -> Result<u64> {
     if source
         .with_arena(|arena| arena.operation_type(op, kids))
@@ -437,7 +445,9 @@ async fn fitted_row<'k, K: Kernel + 'k>(
     let t = source.with_arena(|arena| arena.add(op, kids))?;
     let value = row(source, t, es).await?;
 
-    Ok(source.kernel().combine(value, inverse))
+    let vector = gf2::Vector::from_bits(inverse.shape().0, value).map_err(kernel::Error::from)?;
+
+    Ok(source.kernel().combine(vector, inverse.as_view())?.bits())
 }
 
 async fn fit<'k, K: Kernel + 'k>(
@@ -496,9 +506,9 @@ async fn fit<'k, K: Kernel + 'k>(
             tables: rows,
             final_vector: bs[1]
                 .rows
-                .iter()
+                .rows()
                 .enumerate()
-                .fold(0, |v, (i, &x)| v | ((x & 1) << i)),
+                .fold(0, |value, (index, row)| value | ((row.bits() & 1) << index)),
         },
     )
     .map_err(Error::from)
@@ -573,7 +583,12 @@ async fn refine<'k, K: Kernel + 'k>(
             operation: "ill sorted discrepancy",
         })?;
         let observed = row(source, p, &es[s]).await?;
-        let predicted = source.kernel().combine(hvector(source, h, p), &bs[s].rows);
+        let vector = gf2::Vector::from_bits(bs[s].rows.shape().0, hvector(source, h, p))
+            .map_err(kernel::Error::from)?;
+        let predicted = source
+            .kernel()
+            .combine(vector, bs[s].rows.as_view())?
+            .bits();
 
         if observed == predicted {
             continue;

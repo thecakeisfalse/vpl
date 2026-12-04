@@ -335,7 +335,7 @@ impl<'k, K: Kernel> Database<'k, K> {
             }
 
             self.kernel
-                .invert(&matrix)
+                .invert(gf2::MatrixView::from_packed_rows(k, &matrix).map_err(kernel::Error::from)?)
                 .map_err(Error::from_inversion)
                 .map_err(|source| Failure::InvariantContext {
                     operation: "invalid rank certificate",

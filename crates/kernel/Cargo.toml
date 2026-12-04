@@ -12,6 +12,7 @@ name = "kernel"
 workspace = true
 
 [dependencies]
+gf2.workspace = true
 thiserror = "2"
 serde = { version = "1.0", features = ["derive"] }
 

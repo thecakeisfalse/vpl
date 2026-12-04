@@ -5,9 +5,11 @@
 
 use crate::Error;
 use crate::words::join;
-use kernel::{Kernel, PACKED_BITS};
+use kernel::Kernel;
 use model::Model;
 use std::collections::{BTreeMap, BTreeSet};
+
+const BITS_PER_WORD: usize = u64::BITS as usize;
 
 const FINGERPRINT_FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 const FINGERPRINT_FNV_PRIME: u64 = 0x0100_0000_01b3;
@@ -414,7 +416,7 @@ pub fn search_adaptive_with_kernel<K: Kernel>(
         catalog_complete = false;
     }
 
-    let width = contexts.len().div_ceil(PACKED_BITS);
+    let width = contexts.len().div_ceil(BITS_PER_WORD);
     let mut known = vec![vec![0u64; width]; factors.len()];
     let mut truth = known.clone();
     let cells_total = factors.len().saturating_mul(contexts.len());
@@ -487,10 +489,10 @@ pub fn search_adaptive_with_kernel<K: Kernel>(
             if let Some(word) = join(left, &factors[factor], right, MAX_WORD)
                 && let Some(answer) = oracle.ask(word, QueryPhase::Matrix, hyp)
             {
-                known[factor][context / PACKED_BITS] |= 1 << (context % PACKED_BITS);
+                known[factor][context / BITS_PER_WORD] |= 1 << (context % BITS_PER_WORD);
 
                 if answer {
-                    truth[factor][context / PACKED_BITS] |= 1 << (context % PACKED_BITS);
+                    truth[factor][context / BITS_PER_WORD] |= 1 << (context % BITS_PER_WORD);
                 }
 
                 observed += 1;
@@ -559,7 +561,7 @@ pub fn search_adaptive_with_kernel<K: Kernel>(
                 representative: factor.clone(),
                 factor_count: 0,
                 accepting_contexts: (0..contexts.len())
-                    .filter(|&c| truth[id][c / PACKED_BITS] >> (c % PACKED_BITS) & 1 != 0)
+                    .filter(|&c| truth[id][c / BITS_PER_WORD] >> (c % BITS_PER_WORD) & 1 != 0)
                     .collect(),
                 root: false,
             });

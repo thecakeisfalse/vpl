@@ -1,7 +1,8 @@
 //! Replaceable computations over the fixed indexed-role / packed GF(2) contract.
 
-use crate::Result;
+use crate::{Error, Result};
 use crate::{Role, RoleStep};
+use gf2::{Matrix, MatrixView, Vector};
 use std::{cell::RefCell, fmt::Debug, rc::Rc};
 
 /// Independent scan of a count space; observations must remain visible to it.
@@ -26,7 +27,9 @@ pub trait CountSpace {
 ///
 /// Methods do not perform I/O or membership queries. Implementations must return
 /// promptly. Scalar semantics are fixed: Role describes visibility,
-/// binary coefficients occupy u64 rows, and inverse dimensions are at most 63.
+/// vectors and matrices carry checked dimensions; the native learner uses rank at most 63.
+/// Scalar products and multiplication must succeed for compatible checked operands.
+/// Inversion may additionally report singularity or backend resource limits.
 /// Required methods have no implicit fallback to the exact implementation.
 pub trait Kernel: Debug {
     /// Check well-matched prefixes and final height for indexed visibility roles.
@@ -35,14 +38,14 @@ pub trait Kernel: Debug {
     /// Greatest common divisor, including gcd(0,0)=0.
     fn gcd(&self, left: u128, right: u128) -> u128;
 
-    /// Scalar product modulo two.
-    fn dot(&self, left: u64, right: u64) -> bool;
+    /// Scalar product modulo two; incompatible vector lengths are errors.
+    fn dot(&self, left: Vector, right: Vector) -> Result<bool>;
 
-    /// XOR of rows selected by coefficient bits.
-    fn combine(&self, coefficients: u64, rows: &[u64]) -> u64;
+    /// Multiply a row vector by a matrix; incompatible dimensions are errors.
+    fn combine(&self, coefficients: Vector, matrix: MatrixView<'_>) -> Result<Vector>;
 
     /// Invert a square packed binary matrix, or report its mathematical failure.
-    fn invert(&self, rows: &[u64]) -> Result<Vec<u64>>;
+    fn invert(&self, matrix: MatrixView<'_>) -> Result<Matrix>;
 
     /// Create a fresh count space for this learning run.
     fn counts(&self, alphabet_size: usize) -> Result<Box<dyn CountSpace>>;
@@ -61,16 +64,22 @@ impl Kernel for ExactKernel {
         crate::gcd(left, right)
     }
 
-    fn dot(&self, left: u64, right: u64) -> bool {
-        crate::gf2::dot(left, right)
+    fn dot(&self, left: Vector, right: Vector) -> Result<bool> {
+        left.dot(right).map_err(Error::from)
     }
 
-    fn combine(&self, coefficients: u64, rows: &[u64]) -> u64 {
-        crate::gf2::linear_combination(coefficients, rows)
+    fn combine(&self, coefficients: Vector, matrix: MatrixView<'_>) -> Result<Vector> {
+        matrix.left_mul(coefficients).map_err(Error::from)
     }
 
-    fn invert(&self, rows: &[u64]) -> Result<Vec<u64>> {
-        crate::gf2::invert_rows(rows)
+    fn invert(&self, matrix: MatrixView<'_>) -> Result<Matrix> {
+        if matrix.shape().0 > crate::MAX_DIMENSION {
+            return Err(Error::DimensionLimit {
+                actual: matrix.shape().0,
+            });
+        }
+
+        matrix.inverse().map_err(Error::from)
     }
 
     fn counts(&self, alphabet_size: usize) -> Result<Box<dyn CountSpace>> {

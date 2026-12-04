@@ -12,6 +12,7 @@ name = "inference"
 workspace = true
 
 [dependencies]
+gf2.workspace = true
 kernel = { package = "vpl-kernel", path = "../kernel" }
 model = { package = "vpl-model", path = "../model" }
 thiserror = "2"

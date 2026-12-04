@@ -27,6 +27,7 @@ serde_json = { version = "1.0", features = ["arbitrary_precision"] }
 kernel = { package = "vpl-kernel", path = "../kernel" }
 
 [dev-dependencies]
+gf2.workspace = true
 tracing-subscriber.workspace = true
 
 [[test]]

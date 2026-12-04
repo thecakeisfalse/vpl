@@ -1,7 +1,6 @@
 //! Public checks of the kernel operations used by the learner.
 
 use kernel::count_constraints::{CountConstraints, Cursor};
-use kernel::gf2::{dot, invert_rows, linear_combination};
 use kernel::{Alphabet, Error};
 use kernel::{Role, RoleStep};
 
@@ -81,61 +80,6 @@ fn count_limits_empty_alphabet_and_fractional_pivots() {
     assert_eq!(cursor.step(&kernel).unwrap(), RoleStep::Pending);
     assert_eq!(cursor.step(&kernel).unwrap(), RoleStep::Pending);
     assert_eq!(cursor.step(&kernel).unwrap(), RoleStep::Exhausted);
-}
-
-#[test]
-fn gf2_inverses_agree_with_independent_products_for_all_small_matrices() {
-    for dimension in 0..=3 {
-        for code in 0..1u64 << (dimension * dimension) {
-            let mask = (1u64 << dimension) - 1;
-            let rows: Vec<_> = (0..dimension)
-                .map(|i| (code >> (i * dimension)) & mask)
-                .collect();
-
-            for bits in 0..1u64 << dimension {
-                let mut expected = 0;
-
-                for column in 0..dimension {
-                    let mut parity = 0;
-                    for (row, &coefficients) in rows.iter().enumerate() {
-                        parity ^= ((bits >> row) & 1) & ((coefficients >> column) & 1);
-                    }
-                    expected |= parity << column;
-                }
-
-                assert_eq!(linear_combination(bits, &rows), expected);
-            }
-
-            match invert_rows(&rows) {
-                Ok(inverse) => {
-                    for bits in 0..1u64 << dimension {
-                        assert_eq!(
-                            linear_combination(linear_combination(bits, &rows), &inverse),
-                            bits
-                        );
-                    }
-                }
-                Err(Error::SingularMatrix) => {
-                    assert!((1..1u64 << dimension).any(|bits| linear_combination(bits, &rows) == 0))
-                }
-                other => panic!("unexpected inverse result: {other:?}"),
-            }
-        }
-    }
-
-    let identity: Vec<_> = (0..63).map(|i| 1u64 << i).collect();
-    let highest = 1u64 << 62;
-
-    assert_eq!(
-        linear_combination(highest, &invert_rows(&identity).unwrap()),
-        highest
-    );
-    assert_eq!(
-        invert_rows(&vec![0; 64]),
-        Err(Error::DimensionLimit { actual: 64 })
-    );
-    assert!(dot(highest, highest));
-    assert!(!dot(highest, 1));
 }
 
 #[test]

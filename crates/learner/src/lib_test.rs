@@ -115,39 +115,77 @@ impl kernel::Kernel for ScriptedKernel<'_> {
         left
     }
 
-    fn dot(&self, left: u64, right: u64) -> bool {
+    fn dot(&self, left: gf2::Vector, right: gf2::Vector) -> kernel::Result<bool> {
         self.calls.dot.set(self.calls.dot.get() + 1);
-        (0..64)
-            .filter(|bit| left & right & (1u64 << bit) != 0)
+
+        if left.len() != right.len() {
+            return Err(gf2::Error::DimensionMismatch {
+                expected: left.len(),
+                actual: right.len(),
+            }
+            .into());
+        }
+
+        Ok((0..left.len())
+            .filter(|&bit| left.bits() >> bit & 1 != 0 && right.bits() >> bit & 1 != 0)
             .count()
             % 2
-            == 1
+            == 1)
     }
 
-    fn combine(&self, coefficients: u64, rows: &[u64]) -> u64 {
-        let mut result = 0;
+    fn combine(
+        &self,
+        coefficients: gf2::Vector,
+        matrix: gf2::MatrixView<'_>,
+    ) -> kernel::Result<gf2::Vector> {
+        let (rows, columns) = matrix.shape();
 
-        for (i, &row) in rows.iter().enumerate() {
-            if coefficients & (1u64 << i) != 0 {
-                result ^= row;
+        if coefficients.len() != rows {
+            return Err(gf2::Error::DimensionMismatch {
+                expected: rows,
+                actual: coefficients.len(),
+            }
+            .into());
+        }
+
+        let mut bits = 0;
+
+        for (index, row) in matrix.rows().enumerate() {
+            if coefficients.bits() >> index & 1 != 0 {
+                bits ^= row.bits();
             }
         }
 
-        result
+        gf2::Vector::from_bits(columns, bits).map_err(kernel::Error::from)
     }
 
-    fn invert(&self, rows: &[u64]) -> kernel::Result<Vec<u64>> {
-        if rows.len() > 8 {
+    fn invert(&self, matrix: gf2::MatrixView<'_>) -> kernel::Result<gf2::Matrix> {
+        let (rows, columns) = matrix.shape();
+
+        if rows != columns {
+            return Err(gf2::Error::NonSquare { rows, columns }.into());
+        }
+        if rows > 8 {
             return Err(kernel::Error::ArithmeticLimit);
         }
 
-        (0..rows.len())
+        let inverse = (0..rows)
             .map(|bit| {
-                (0..1u64 << rows.len())
-                    .find(|&v| self.combine(v, rows) == 1 << bit)
-                    .ok_or(kernel::Error::SingularMatrix)
+                let coefficients = (0..1u64 << rows)
+                    .find(|&bits| {
+                        let vector = gf2::Vector::from_bits(rows, bits)
+                            .expect("enumeration stays within the fixture dimension");
+
+                        self.combine(vector, matrix)
+                            .is_ok_and(|image| image.bits() == 1 << bit)
+                    })
+                    .ok_or(kernel::Error::SingularMatrix)?;
+
+                gf2::Vector::from_bits(rows, coefficients).map_err(kernel::Error::from)
             })
-            .collect()
+            .collect::<kernel::Result<Vec<_>>>()?;
+
+        gf2::Matrix::from_rows(columns, inverse).map_err(kernel::Error::from)
     }
 
     fn counts(&self, _: usize) -> kernel::Result<Box<dyn kernel::CountSpace>> {

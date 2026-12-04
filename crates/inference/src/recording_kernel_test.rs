@@ -17,17 +17,21 @@ impl Kernel for RecordingKernel {
         ExactKernel.gcd(left, right)
     }
 
-    fn dot(&self, left: u64, right: u64) -> bool {
+    fn dot(&self, left: gf2::Vector, right: gf2::Vector) -> Result<bool> {
         ExactKernel.dot(left, right)
     }
 
-    fn combine(&self, coefficients: u64, rows: &[u64]) -> u64 {
-        ExactKernel.combine(coefficients, rows)
+    fn combine(
+        &self,
+        coefficients: gf2::Vector,
+        matrix: gf2::MatrixView<'_>,
+    ) -> Result<gf2::Vector> {
+        ExactKernel.combine(coefficients, matrix)
     }
 
-    fn invert(&self, rows: &[u64]) -> Result<Vec<u64>> {
-        self.inverse_sizes.borrow_mut().push(rows.len());
-        ExactKernel.invert(rows)
+    fn invert(&self, matrix: gf2::MatrixView<'_>) -> Result<gf2::Matrix> {
+        self.inverse_sizes.borrow_mut().push(matrix.shape().0);
+        ExactKernel.invert(matrix)
     }
 
     fn counts(&self, alphabet_size: usize) -> Result<Box<dyn CountSpace>> {

@@ -256,7 +256,11 @@ impl<K: Kernel> Expansion<'_, '_, K> {
         self.index.insert(control, state);
         self.vpa
             .accepting
-            .push(self.model.kernel().dot(output, control.functional));
+            .push(self.model.automaton().scalar_product(
+                2 * control.module + 1,
+                output,
+                control.functional,
+            ));
         self.pending.push_back(Pending::State(state));
         Ok(state)
     }
@@ -327,7 +331,11 @@ impl<K: Kernel> Expansion<'_, '_, K> {
             for bit in 0..self.model.dimensions()[2 * module + 1] {
                 let image = self.model.apply(Op::K(q.module, call), q.prefix, 1 << bit);
 
-                if self.model.kernel().dot(image, q.functional) {
+                if self
+                    .model
+                    .automaton()
+                    .scalar_product(2 * q.module + 1, image, q.functional)
+                {
                     functional |= 1 << bit;
                 }
             }

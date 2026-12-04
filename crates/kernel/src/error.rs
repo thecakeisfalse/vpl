@@ -39,6 +39,9 @@ pub enum Error {
         /// Requested dimension.
         actual: usize,
     },
+    /// A checked vector or matrix operation rejected its operands.
+    #[error("{0}")]
+    LinearAlgebra(#[source] gf2::Error),
     /// A square matrix has no inverse over GF(2).
     #[error("singular GF(2) matrix")]
     SingularMatrix,
@@ -46,3 +49,12 @@ pub enum Error {
 
 /// A checked result used throughout the library.
 pub type Result<T> = std::result::Result<T, Error>;
+
+impl From<gf2::Error> for Error {
+    fn from(source: gf2::Error) -> Self {
+        match source {
+            gf2::Error::SingularMatrix => Self::SingularMatrix,
+            other => Self::LinearAlgebra(other),
+        }
+    }
+}

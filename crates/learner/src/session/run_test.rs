@@ -325,7 +325,12 @@ mod rank_recovery_tests {
 
         assert_eq!(clause.order, 8);
 
-        ::kernel::ExactKernel.invert(&clause.basis).unwrap();
+        ::kernel::ExactKernel
+            .invert(
+                gf2::MatrixView::from_packed_rows(clause.order, &clause.basis)
+                    .expect("certificate rows fit their witnessed rank"),
+            )
+            .expect("certificate matrix is nonsingular");
         assert!(clause.order > 4);
         assert_eq!(clause.support, vec![(0, Role::Internal)]);
         assert!(clause.order <= 63);

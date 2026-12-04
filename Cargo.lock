@@ -254,11 +254,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "vpl-gf2"
+version = "0.1.0"
+
+[[package]]
 name = "vpl-inference"
 version = "0.1.0"
 dependencies = [
  "thiserror",
  "tracing",
+ "vpl-gf2",
  "vpl-kernel",
  "vpl-model",
 ]
@@ -269,6 +274,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "thiserror",
+ "vpl-gf2",
 ]
 
 [[package]]
@@ -280,6 +286,7 @@ dependencies = [
  "thiserror",
  "tracing",
  "tracing-subscriber",
+ "vpl-gf2",
  "vpl-inference",
  "vpl-kernel",
  "vpl-model",
@@ -294,6 +301,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+ "vpl-gf2",
  "vpl-kernel",
 ]
 

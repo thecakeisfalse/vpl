@@ -182,20 +182,46 @@ impl<'k, K: Kernel> LinearTreeAutomaton<'k, K> {
         Ok(self.apply(operation, left, right))
     }
 
+    fn apply_linear(&self, coefficients: u64, columns: usize, rows: &[u64]) -> u64 {
+        let vector = gf2::Vector::from_bits(rows.len(), coefficients)
+            .expect("checked operands fit the operation's input sort");
+        let matrix = gf2::MatrixView::from_packed_rows(columns, rows)
+            .expect("checked tables fit their output sort");
+
+        self.kernel
+            .combine(vector, matrix)
+            .expect("kernel multiplication is total for compatible checked operands")
+            .bits()
+    }
+
+    pub(crate) fn scalar_product(&self, sort: usize, left: u64, right: u64) -> bool {
+        let dimension = self.data.dimensions[sort];
+        let left = gf2::Vector::from_bits(dimension, left)
+            .expect("reachable model states fit their declared sort");
+        let right = gf2::Vector::from_bits(dimension, right)
+            .expect("checked functionals fit their declared sort");
+
+        self.kernel
+            .dot(left, right)
+            .expect("kernel scalar products are total for equally sized checked vectors")
+    }
+
     pub(crate) fn apply(&self, op: Op, x: u64, y: u64) -> u64 {
         let table = &self.data.tables[&op];
         let inputs = op.input_sorts();
+        let output = op.output_sort().expect("model tables contain no holes");
+        let columns = self.data.dimensions[output];
 
         match inputs.as_slice() {
             [] => table[0],
-            [_] => self.kernel.combine(x, table),
+            [_] => self.apply_linear(x, columns, table),
             [s, t] => {
                 let mut z = 0;
                 let width = self.data.dimensions[*t];
 
                 for i in 0..self.data.dimensions[*s] {
                     if x >> i & 1 != 0 {
-                        z ^= self.kernel.combine(y, &table[i * width..(i + 1) * width]);
+                        z ^= self.apply_linear(y, columns, &table[i * width..(i + 1) * width]);
                     }
                 }
 
@@ -230,7 +256,7 @@ impl<K: Kernel> TreeAutomaton for LinearTreeAutomaton<'_, K> {
     }
 
     fn is_accepting(&self, state: &u64) -> bool {
-        self.kernel.dot(*state, self.data.final_vector)
+        self.scalar_product(1, *state, self.data.final_vector)
     }
 }
 
