@@ -1,7 +1,7 @@
 //! Replaceable computations over the fixed indexed-role / packed GF(2) contract.
 
 use crate::count_constraints::CountConstraints;
-use crate::{CountSpace, Error, Result, Role};
+use crate::{Error, Result, Role, RoleConstraints};
 use gf2::{Matrix, MatrixView, Vector};
 use std::fmt::Debug;
 
@@ -14,8 +14,8 @@ use std::fmt::Debug;
 /// Inversion may additionally report singularity or backend resource limits.
 /// Required methods have no implicit fallback to the exact implementation.
 pub trait Kernel: Debug {
-    /// Owned count constraints and their associated traversal state.
-    type Counts: CountSpace;
+    /// Role constraints and their associated traversal state.
+    type Constraints: RoleConstraints;
 
     /// Check well-matched prefixes and final height for indexed visibility roles.
     fn balanced(&self, word: &[usize], roles: &[Role]) -> bool;
@@ -32,8 +32,8 @@ pub trait Kernel: Debug {
     /// Invert a square packed binary matrix, or report its mathematical failure.
     fn invert(&self, matrix: MatrixView<'_>) -> Result<Matrix>;
 
-    /// Create a fresh count space for this learning run.
-    fn counts(&self, alphabet_size: usize) -> Result<Self::Counts>;
+    /// Create fresh role constraints for this learning run.
+    fn role_constraints(&self, alphabet_size: usize) -> Result<Self::Constraints>;
 }
 
 /// Exact checked rational constraints and packed binary arithmetic.
@@ -41,7 +41,7 @@ pub trait Kernel: Debug {
 pub struct ExactKernel;
 
 impl Kernel for ExactKernel {
-    type Counts = CountConstraints;
+    type Constraints = CountConstraints;
 
     fn balanced(&self, word: &[usize], roles: &[Role]) -> bool {
         crate::count_constraints::balanced(word, roles)
@@ -69,7 +69,7 @@ impl Kernel for ExactKernel {
         matrix.inverse().map_err(Error::from)
     }
 
-    fn counts(&self, alphabet_size: usize) -> Result<Self::Counts> {
+    fn role_constraints(&self, alphabet_size: usize) -> Result<Self::Constraints> {
         Ok(CountConstraints::new(alphabet_size))
     }
 }

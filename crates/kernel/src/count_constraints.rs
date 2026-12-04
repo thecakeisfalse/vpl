@@ -4,7 +4,7 @@
 //! most one free-coordinate assignment and preserves checked rational arithmetic.
 
 use crate::rational::Rational;
-use crate::{CountSpace, Error, Result, Role, RoleStep};
+use crate::{Error, Result, Role, RoleConstraints, RoleStep};
 
 /// Check balanced prefixes and final height for indexed visibility roles.
 /// Unknown symbol indices return false.
@@ -111,7 +111,7 @@ impl CountConstraints {
     }
 }
 
-impl CountSpace for CountConstraints {
+impl RoleConstraints for CountConstraints {
     type Scan = Cursor;
 
     fn rank(&self) -> usize {

@@ -3,7 +3,7 @@ use crate::{Role, RoleStep};
 
 #[test]
 fn independent_scans_follow_new_count_equations() -> Result<()> {
-    let mut counts = ExactKernel.counts(1)?;
+    let mut counts = ExactKernel.role_constraints(1)?;
     let mut admission = counts.scan();
     let mut full = counts.scan();
 
@@ -78,7 +78,7 @@ fn typed_algebra_preserves_shapes_native_limits_and_error_causes() -> Result<()>
 
 #[test]
 fn count_equations_and_scans_keep_symbols_above_bit_width_distinct() -> Result<()> {
-    let mut counts = ExactKernel.counts(96)?;
+    let mut counts = ExactKernel.role_constraints(96)?;
 
     assert!(counts.add(&[70, 95])?);
     assert_eq!(counts.rank(), 1);

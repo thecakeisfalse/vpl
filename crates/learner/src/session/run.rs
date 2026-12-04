@@ -3,7 +3,7 @@
 use crate::ConditionalPolicy;
 use crate::run_error::{RunError, StopReason, Termination};
 use inference::Limit as InferenceLimit;
-use kernel::{CountSpace, Kernel, MAX_DIMENSION, Role, RoleStep};
+use kernel::{Kernel, MAX_DIMENSION, Role, RoleConstraints, RoleStep};
 
 use crate::config::Limits;
 
@@ -71,7 +71,7 @@ fn wm_certificate(arena: &Arena, c: &RankCertificate) -> bool {
     c.roots.iter().all(|&root| arena.is_well_matched(root))
 }
 
-struct Branch<C: CountSpace> {
+struct Branch<C: RoleConstraints> {
     d: usize,
     cap: usize,
     live: usize,
@@ -82,7 +82,7 @@ struct Branch<C: CountSpace> {
     stopped: Option<Termination>,
 }
 
-impl<C: CountSpace> Branch<C> {
+impl<C: RoleConstraints> Branch<C> {
     fn new(cap: usize, live: usize, space: Option<&C>) -> Self {
         Self {
             d: 1,
@@ -90,14 +90,14 @@ impl<C: CountSpace> Branch<C> {
             live,
             visited: BTreeSet::new(),
             exhausted: false,
-            admission: space.map(CountSpace::scan),
+            admission: space.map(RoleConstraints::scan),
             full: None,
             stopped: None,
         }
     }
 
     fn reset_scans(&mut self, space: Option<&C>) {
-        self.admission = space.map(CountSpace::scan);
+        self.admission = space.map(RoleConstraints::scan);
         self.full = None;
         self.exhausted = false;
     }
@@ -164,7 +164,7 @@ fn initialize_basis<'k, K: Kernel, A: TreeAutomaton + 'k>(
 fn retained_slot<'k, K: Kernel, A: TreeAutomaton + 'k>(
     rt: &Runtime<'_, 'k, K, A>,
     branch: usize,
-    b: &Branch<K::Counts>,
+    b: &Branch<K::Constraints>,
     bank: &mut inference::rank_certificates::Database<'k, K>,
 ) -> Option<usize> {
     rt.slots
@@ -185,7 +185,7 @@ pub struct SeededOutcome<A: TreeAutomaton> {
     pub seeds: SeedReport,
 }
 
-impl<C: CountSpace> Branch<C> {
+impl<C: RoleConstraints> Branch<C> {
     fn stop_counts<'k, K: Kernel, A: TreeAutomaton + 'k>(
         &mut self,
         rt: &Shared<'_, 'k, K, A>,
@@ -350,7 +350,7 @@ fn run_recovery<
         .adaptive_acq
         .then(|| AdaptiveSource::new(alphabet, &rt));
 
-    let mut branches: Vec<Branch<K::Counts>> = vec![];
+    let mut branches: Vec<Branch<K::Constraints>> = vec![];
 
     if alphabet == 0 && positive.is_some() {
         if rt.borrow().limits.rank < 2 {
@@ -437,8 +437,8 @@ fn run_recovery<
     if let Some(seed) = positive {
         let mut tasks = Workers::default();
 
-        let mut counts = if dual {
-            match backend.counts(alphabet) {
+        let mut constraints = if dual {
+            match backend.role_constraints(alphabet) {
                 Ok(space) => Some(space),
                 Err(error) => {
                     rt.borrow_mut().stats.kernel_error = Some(error);
@@ -458,10 +458,10 @@ fn run_recovery<
                 branches.push(Branch::new(
                     l.workers - l.workers / 2,
                     l.live_workers - l.live_workers / 2,
-                    counts.as_ref(),
+                    constraints.as_ref(),
                 ));
 
-                if counts.is_none() {
+                if constraints.is_none() {
                     branches[CONDITIONAL_BRANCH].stopped =
                         Some(StopReason::KernelUnavailable.into());
                 }
@@ -574,7 +574,7 @@ fn run_recovery<
 
                     processed += 1;
 
-                    let Some(space) = counts.as_mut() else {
+                    let Some(space) = constraints.as_mut() else {
                         fatal = true;
                         stop = Some(
                             RunError::Invariant {
@@ -591,14 +591,14 @@ fn run_recovery<
                             r.stats.kernel_rows += 1;
                             r.stats.kernel_events.push((q, space.rank()));
                             if changed {
-                                branches[CONDITIONAL_BRANCH].reset_scans(counts.as_ref());
+                                branches[CONDITIONAL_BRANCH].reset_scans(constraints.as_ref());
                             }
                         }
                         Err(e) => {
                             if let Err(error) = branches[CONDITIONAL_BRANCH].stop_counts(
                                 &rt,
                                 &mut tasks,
-                                &mut counts,
+                                &mut constraints,
                                 e,
                             ) {
                                 fatal = true;
@@ -621,7 +621,8 @@ fn run_recovery<
                 let b = if branches[CONDITIONAL_BRANCH].stopped.is_some() && no_future {
                     0
                 } else {
-                    let nu = alphabet - counts.as_ref().map(CountSpace::rank).unwrap_or(0);
+                    let nu =
+                        alphabet - constraints.as_ref().map(RoleConstraints::rank).unwrap_or(0);
                     conditional_reserve(nu, all)
                 };
 
@@ -702,7 +703,7 @@ fn run_recovery<
                         break 'run;
                     };
 
-                    let Some(space) = counts.as_ref() else {
+                    let Some(space) = constraints.as_ref() else {
                         fatal = true;
                         stop = Some(
                             RunError::Invariant {
@@ -721,7 +722,9 @@ fn run_recovery<
                         Ok(RoleStep::Candidate(t)) => Some(t),
                         Ok(RoleStep::Pending) => None,
                         Err(e) => {
-                            if let Err(error) = state.stop_counts(&rt, &mut tasks, &mut counts, e) {
+                            if let Err(error) =
+                                state.stop_counts(&rt, &mut tasks, &mut constraints, e)
+                            {
                                 fatal = true;
                                 stop = Some(error.into());
                                 break 'run;
@@ -991,7 +994,7 @@ fn run_recovery<
                         }
                     }
                 } else {
-                    let Some(space) = counts.as_ref() else {
+                    let Some(space) = constraints.as_ref() else {
                         fatal = true;
                         stop = Some(
                             RunError::Invariant {
@@ -1016,7 +1019,9 @@ fn run_recovery<
                         }
                         Ok(RoleStep::Pending) => None,
                         Err(e) => {
-                            if let Err(error) = state.stop_counts(&rt, &mut tasks, &mut counts, e) {
+                            if let Err(error) =
+                                state.stop_counts(&rt, &mut tasks, &mut constraints, e)
+                            {
                                 fatal = true;
                                 stop = Some(error.into());
                                 break 'run;
@@ -1033,7 +1038,7 @@ fn run_recovery<
                         if !state.advance_recovery(
                             rt.borrow().limits.rank,
                             if branch == CONDITIONAL_BRANCH {
-                                counts.as_ref()
+                                constraints.as_ref()
                             } else {
                                 None
                             },

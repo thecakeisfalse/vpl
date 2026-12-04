@@ -9,7 +9,7 @@ pub(crate) struct RecordingKernel {
 }
 
 impl Kernel for RecordingKernel {
-    type Counts = <ExactKernel as Kernel>::Counts;
+    type Constraints = <ExactKernel as Kernel>::Constraints;
 
     fn balanced(&self, word: &[usize], roles: &[Role]) -> bool {
         ExactKernel.balanced(word, roles)
@@ -36,7 +36,7 @@ impl Kernel for RecordingKernel {
         ExactKernel.invert(matrix)
     }
 
-    fn counts(&self, alphabet_size: usize) -> Result<Self::Counts> {
-        ExactKernel.counts(alphabet_size)
+    fn role_constraints(&self, alphabet_size: usize) -> Result<Self::Constraints> {
+        ExactKernel.role_constraints(alphabet_size)
     }
 }

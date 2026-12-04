@@ -31,7 +31,7 @@ mod rank_recovery_tests {
     fn count_arithmetic_limit_stops_only_conditional_workers_and_their_publications() {
         let rt = periodic_runtime(2, 0);
         let mut workers = Workers::default();
-        let mut space = Some(::kernel::ExactKernel.counts(1).unwrap());
+        let mut space = Some(::kernel::ExactKernel.role_constraints(1).unwrap());
         let mut branch = Branch::new(9, 3, space.as_ref());
 
         {
@@ -88,7 +88,7 @@ mod rank_recovery_tests {
         ] {
             let rt = periodic_runtime(2, 0);
             let mut workers = Workers::default();
-            let mut space = Some(::kernel::ExactKernel.counts(1).unwrap());
+            let mut space = Some(::kernel::ExactKernel.role_constraints(1).unwrap());
             let mut branch = Branch::new(9, 3, space.as_ref());
             let expected = failure.to_string();
 

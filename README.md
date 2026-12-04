@@ -289,10 +289,13 @@ Seeds — необязательные предложения положител
 
 - `kernel::Kernel` — вычисления над ролями `Role::Internal/Call/Return` и коэффициентами
   GF(2). Методы принимают `gf2::Vector` и `gf2::MatrixView`, обратная матрица
-  возвращается как `gf2::Matrix`. Связанный тип `Kernel::Counts` выбирает реализацию
-  `CountSpace`, которая единолично хранит ограничения. `CountSpace::Scan` содержит
+  возвращается как `gf2::Matrix`. Метод `Kernel::role_constraints()` возвращает
+  `Kernel::Constraints`, реализующий `RoleConstraints` и единолично хранящий
+  ограничения. `RoleConstraints::Scan` содержит
   независимую позицию обхода; шаг выполняется через `space.step(&mut scan)`.
   `ExactKernel` использует `CountConstraints` и `Cursor` без совместного владения.
+  Здесь уравнения и перебор их решений относятся к математике kernel; проверка
+  положительных наблюдений и выбор веток обучения остаются в learner.
 - `learner::VpaTreeLearning` — фабрика fitting/refinement и представления результата.
   `LinearTreeFactory` выбирает штатный GF(2)-автомат.
 - `learner::CounterexampleSearch` — создаёт `SearchSession` для текущей ревизии

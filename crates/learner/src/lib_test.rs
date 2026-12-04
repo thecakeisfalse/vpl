@@ -95,7 +95,7 @@ fn generic_character_oracle_with_optional_verified_seeds_runs_the_full_learner()
 #[derive(Debug, Default)]
 struct KernelCalls {
     dot: std::cell::Cell<usize>,
-    counts: std::cell::Cell<usize>,
+    constraints: std::cell::Cell<usize>,
 }
 
 #[derive(Debug)]
@@ -104,7 +104,7 @@ struct ScriptedKernel<'a> {
 }
 
 impl kernel::Kernel for ScriptedKernel<'_> {
-    type Counts = <kernel::ExactKernel as kernel::Kernel>::Counts;
+    type Constraints = <kernel::ExactKernel as kernel::Kernel>::Constraints;
 
     fn balanced(&self, word: &[usize], roles: &[Role]) -> bool {
         word.iter().all(|&a| a < roles.len()) && roles.iter().all(|&r| r == Role::Internal)
@@ -190,8 +190,8 @@ impl kernel::Kernel for ScriptedKernel<'_> {
         gf2::Matrix::from_rows(columns, inverse).map_err(kernel::Error::from)
     }
 
-    fn counts(&self, _: usize) -> kernel::Result<Self::Counts> {
-        self.calls.counts.set(self.calls.counts.get() + 1);
+    fn role_constraints(&self, _: usize) -> kernel::Result<Self::Constraints> {
+        self.calls.constraints.set(self.calls.constraints.get() + 1);
         Err(kernel::Error::ArithmeticLimit)
     }
 }
@@ -299,7 +299,7 @@ fn count_backend_failure_is_recorded_without_losing_paid_evidence() {
     )
     .unwrap();
 
-    assert!(calls.counts.get() > 0);
+    assert!(calls.constraints.get() > 0);
     assert!(result.stats().kernel_error.is_some());
     assert_eq!(result.stats().mq, physical);
     assert_eq!(result.transcript().get(&vec![]), Some(&true));

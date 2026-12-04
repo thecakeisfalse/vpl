@@ -1,4 +1,4 @@
-//! Owned count-space and independent role-traversal contracts.
+//! Visibility-role equations and independently owned traversal positions.
 
 use crate::{Result, Role};
 
@@ -9,14 +9,14 @@ pub enum RoleStep {
     Candidate(Vec<Role>),
     /// One assignment was examined without producing a candidate.
     Pending,
-    /// This scan has enumerated its current count space.
+    /// This scan has enumerated every assignment allowed by the current constraints.
     Exhausted,
 }
 
 /// Symbol-count equations constraining roles of well-matched positive words.
 /// Each word requires `sum(count(symbol) * role.delta()) == 0`.
 /// Scans have independent positions; prefix balance is checked separately.
-pub trait CountSpace {
+pub trait RoleConstraints {
     /// Traversal state without borrowing or owning the count constraints.
     type Scan;
 
