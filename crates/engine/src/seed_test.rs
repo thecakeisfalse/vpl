@@ -19,13 +19,18 @@ fn limits(mq: usize) -> Limits {
 fn seed_mode_negative_seed_is_not_trusted() {
     let r = crate::fixtures::learn_recovery(1, |_| false, limits(8), false, &[vec![0]]);
     assert_eq!(
-        r.seeds.failure.as_ref().map(ToString::to_string).as_deref(),
+        r.report
+            .seeds
+            .failure
+            .as_ref()
+            .map(ToString::to_string)
+            .as_deref(),
         Some("seed_rejected")
     );
-    assert_eq!(r.seeds.failure_index, Some(0));
-    assert_eq!(r.outcome.stats.mq, 2);
-    assert_eq!(r.outcome.raw.get(&vec![0]), Some(&false));
-    assert!(r.outcome.hyp.is_none());
+    assert_eq!(r.report.seeds.failure_index, Some(0));
+    assert_eq!(r.report.stats.mq, 2);
+    assert_eq!(r.report.raw.get(&vec![0]), Some(&false));
+    assert!(r.hyp.is_none());
 }
 
 #[test]
@@ -39,11 +44,16 @@ fn seed_mode_invalid_symbol_has_no_oracle_calls() {
     );
 
     assert_eq!(
-        r.seeds.failure.as_ref().map(ToString::to_string).as_deref(),
+        r.report
+            .seeds
+            .failure
+            .as_ref()
+            .map(ToString::to_string)
+            .as_deref(),
         Some("seed_symbol_out_of_alphabet")
     );
-    assert_eq!(r.outcome.stats.mq, 0);
-    assert!(r.outcome.hyp.is_none());
+    assert_eq!(r.report.stats.mq, 0);
+    assert!(r.hyp.is_none());
 }
 
 #[test]
@@ -57,10 +67,15 @@ fn seed_mode_long_seed_has_no_oracle_calls() {
     );
 
     assert_eq!(
-        r.seeds.failure.as_ref().map(ToString::to_string).as_deref(),
+        r.report
+            .seeds
+            .failure
+            .as_ref()
+            .map(ToString::to_string)
+            .as_deref(),
         Some("seed_word_limit")
     );
-    assert_eq!(r.outcome.stats.mq, 0);
+    assert_eq!(r.report.stats.mq, 0);
 }
 
 #[test]
@@ -74,14 +89,19 @@ fn seed_mode_validation_uses_global_mq_cap() {
     );
 
     assert_eq!(
-        r.seeds.failure.as_ref().map(ToString::to_string).as_deref(),
+        r.report
+            .seeds
+            .failure
+            .as_ref()
+            .map(ToString::to_string)
+            .as_deref(),
         Some("mq_limit")
     );
-    assert_eq!(r.seeds.failure_index, Some(1));
-    assert_eq!(r.outcome.stats.mq, 2);
-    assert_eq!(r.seeds.positive_seed_words, 1);
-    assert!(!r.outcome.raw.contains_key(&vec![1]));
-    assert!(r.outcome.hyp.is_none());
+    assert_eq!(r.report.seeds.failure_index, Some(1));
+    assert_eq!(r.report.stats.mq, 2);
+    assert_eq!(r.report.seeds.positive_seed_words, 1);
+    assert!(!r.report.raw.contains_key(&vec![1]));
+    assert!(r.hyp.is_none());
 }
 
 #[test]
@@ -101,11 +121,11 @@ fn seed_mode_duplicates_share_real_cache() {
     );
 
     assert_eq!(*calls.borrow(), vec![vec![], vec![0]]);
-    assert_eq!(r.seeds.fresh_seed_mq, 1);
-    assert_eq!(r.seeds.cached_seed_labels, 1);
-    assert_eq!(r.seeds.label_checked_words, 2);
-    assert_eq!(r.seeds.bootstrap_mq, 2);
-    assert!(r.seeds.failure.is_none());
+    assert_eq!(r.report.seeds.fresh_seed_mq, 1);
+    assert_eq!(r.report.seeds.cached_seed_labels, 1);
+    assert_eq!(r.report.seeds.label_checked_words, 2);
+    assert_eq!(r.report.seeds.bootstrap_mq, 2);
+    assert!(r.report.seeds.failure.is_none());
 }
 
 #[test]
@@ -121,9 +141,9 @@ fn seed_mode_epsilon_seed_for_empty_alphabet() {
         &[vec![]],
     );
 
-    assert_eq!(r.seeds.bootstrap_mq, 1);
-    assert_eq!(r.seeds.cached_seed_labels, 1);
-    assert!(r.outcome.hyp.unwrap().accepts(&[]));
+    assert_eq!(r.report.seeds.bootstrap_mq, 1);
+    assert_eq!(r.report.seeds.cached_seed_labels, 1);
+    assert!(r.hyp.unwrap().accepts(&[]));
 }
 
 #[test]
@@ -142,14 +162,14 @@ fn seed_mode_empty_list_queries_epsilon_and_uses_cold_bootstrap() {
         &[],
     );
 
-    assert!(result.seeds.empty_list_fallback);
+    assert!(result.report.seeds.empty_list_fallback);
     assert_eq!(*queries.borrow(), vec![Vec::<usize>::new()]);
-    assert_eq!(result.outcome.stats.mq, 1);
+    assert_eq!(result.report.stats.mq, 1);
     assert!(matches!(
-        result.outcome.stop,
+        result.report.stop,
         Termination::Stopped(StopReason::FiniteEmptyAlphabet)
     ));
-    assert!(result.outcome.hyp.unwrap().accepts(&[]));
+    assert!(result.hyp.unwrap().accepts(&[]));
 }
 
 #[test]
@@ -158,11 +178,16 @@ fn seed_mode_preflight_respects_poll_budget() {
     l.polls = 0;
     let r = crate::fixtures::learn_recovery(1, |_| panic!("unexpected MQ"), l, false, &[vec![0]]);
     assert_eq!(
-        r.seeds.failure.as_ref().map(ToString::to_string).as_deref(),
+        r.report
+            .seeds
+            .failure
+            .as_ref()
+            .map(ToString::to_string)
+            .as_deref(),
         Some("poll_limit")
     );
-    assert_eq!(r.outcome.stats.mq, 0);
-    assert!(r.outcome.hyp.is_none());
+    assert_eq!(r.report.stats.mq, 0);
+    assert!(r.hyp.is_none());
 }
 
 #[test]
@@ -174,13 +199,10 @@ fn seed_mode_real_fit_keeps_all_verified_words() {
 
     let r = crate::fixtures::learn_recovery(2, |w| !w.is_empty(), l, false, &seeds);
 
-    assert!(r.seeds.failure.is_none());
-    assert_eq!(r.seeds.positive_seed_words, 3);
+    assert!(r.report.seeds.failure.is_none());
+    assert_eq!(r.report.seeds.positive_seed_words, 3);
 
-    let h = r
-        .outcome
-        .hyp
-        .expect("small regular fixture must produce a model");
+    let h = r.hyp.expect("small regular fixture must produce a model");
 
     for word in seeds {
         assert!(h.accepts(&word));
@@ -188,7 +210,7 @@ fn seed_mode_real_fit_keeps_all_verified_words() {
 
     assert!(!h.accepts(&[]));
 
-    for (word, label) in r.outcome.raw {
+    for (word, label) in r.report.raw {
         assert_eq!(h.accepts(&word), label);
     }
 }

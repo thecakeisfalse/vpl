@@ -77,7 +77,7 @@ pub(crate) fn learn_recovery<'a>(
     limits: Limits,
     sequential: bool,
     seeds: &[Vec<usize>],
-) -> crate::session::run::SeededOutcome<model::LinearTreeAutomaton<'static, kernel::ExactKernel>> {
+) -> crate::session::run::Outcome<model::LinearTreeAutomaton<'static, kernel::ExactKernel>> {
     crate::session::run::learn_recovery_with(
         crate::session::run::RunInput {
             alphabet,

@@ -26,7 +26,6 @@ pub(super) struct Recovery<'k, K: Kernel, A: TreeAutomaton> {
     local_search: Box<dyn crate::LocalSearchPolicy + 'k>,
     anchors: Vec<Vec<usize>>,
     coverage_mq: usize,
-    tried: bool,
     recovery_mq: usize,
     trigger_mq: Option<usize>,
     reason: String,
@@ -42,7 +41,6 @@ impl<'k, K: Kernel, A: TreeAutomaton + 'k> Recovery<'k, K, A> {
             local_search,
             anchors: Vec::new(),
             coverage_mq: 0,
-            tried: false,
             recovery_mq: 0,
             trigger_mq: None,
             reason: String::new(),
@@ -91,7 +89,7 @@ impl<'k, K: Kernel, A: TreeAutomaton + 'k> Recovery<'k, K, A> {
     }
 
     pub(super) fn needs_alternate(&self, rt: &Shared<'_, 'k, K, A>) -> bool {
-        if self.tried || self.adapter.is_none() {
+        if self.tried() || self.adapter.is_none() {
             return false;
         }
 
@@ -115,8 +113,6 @@ impl<'k, K: Kernel, A: TreeAutomaton + 'k> Recovery<'k, K, A> {
         let Some(adapter) = self.adapter else {
             return Ok(None);
         };
-
-        self.tried = true;
 
         let start = rt.borrow().stats.mq;
 
@@ -179,7 +175,7 @@ impl<'k, K: Kernel, A: TreeAutomaton + 'k> Recovery<'k, K, A> {
             "generator": "recovery-dsc-v1",
             "coverage_mq": self.coverage_mq,
             "coverage_anchors": self.anchors.len(),
-            "structural_attempt": self.tried,
+            "structural_attempt": self.tried(),
             "trigger_mq": self.trigger_mq,
             "structural_mq": self.recovery_mq,
             "structural_stop": self.reason,
@@ -193,6 +189,6 @@ impl<'k, K: Kernel, A: TreeAutomaton + 'k> Recovery<'k, K, A> {
     }
 
     pub(super) fn tried(&self) -> bool {
-        self.tried
+        self.trigger_mq.is_some()
     }
 }

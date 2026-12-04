@@ -9,6 +9,7 @@ use crate::{
     },
     tree::{Arena, Op, TermId},
 };
+use gf2::Matrix;
 use kernel::{Kernel, MAX_DIMENSION, Role};
 use std::{
     cell::OnceCell,
@@ -34,10 +35,9 @@ pub struct RankCertificate {
 #[derive(Clone, Debug)]
 struct Block {
     sort: usize,
-    n: usize,
     xs: Vec<Vec<usize>>,
     cs: Vec<(Vec<usize>, Vec<usize>)>,
-    matrix: Vec<u64>,
+    matrix: Matrix,
     g: Guard,
     w: Guard,
 }
@@ -334,10 +334,10 @@ impl<'k, K: Kernel> Database<'k, K> {
                 cs.push((u, v));
             }
 
+            let matrix = Matrix::from_packed_rows(k, matrix).map_err(kernel::Error::from)?;
+
             self.kernel
-                .invert(
-                    gf2::MatrixView::from_packed_slice(k, &matrix).map_err(kernel::Error::from)?,
-                )
+                .invert(matrix.as_view())
                 .map_err(Error::from_inversion)
                 .map_err(|source| Failure::InvariantContext {
                     operation: "invalid rank certificate",
@@ -349,7 +349,11 @@ impl<'k, K: Kernel> Database<'k, K> {
                     let mut w = u.clone();
                     w.extend(x);
                     w.extend(v);
-                    if w.len() > max || raw.get(&w) != Some(&(matrix[i] >> j & 1 != 0)) {
+                    let expected = matrix.get(i, j).ok_or(Failure::Invariant {
+                        operation: "guard matrix shape",
+                    })?;
+
+                    if w.len() > max || raw.get(&w) != Some(&expected) {
                         return Err(Failure::Invariant {
                             operation: "guard uncached label",
                         }
@@ -363,7 +367,6 @@ impl<'k, K: Kernel> Database<'k, K> {
 
             pending.push(Block {
                 sort: s,
-                n: k,
                 xs,
                 cs,
                 matrix,
@@ -402,7 +405,7 @@ impl<'k, K: Kernel> Database<'k, K> {
             theta,
             self.blocks.iter().map(|block| GuardedDimension {
                 sort: block.sort,
-                minimum: block.n,
+                minimum: block.matrix.shape().0,
                 guard: match domain {
                     TermDomain::General => &block.g,
                     TermDomain::WellMatched => &block.w,
@@ -445,7 +448,7 @@ impl<'k, K: Kernel> Database<'k, K> {
                     let n = distinct
                         .entry((block.sort, block.g.clone()))
                         .or_insert(0usize);
-                    *n = (*n).max(block.n);
+                    *n = (*n).max(block.matrix.shape().0);
                 }
 
                 distinct
@@ -574,7 +577,11 @@ impl<'k, K: Kernel> Database<'k, K> {
                     original.extend(&b.xs[i]);
                     original.extend(&b.cs[j].1);
 
-                    if w != original || raw.get(&w) != Some(&(b.matrix[i] >> j & 1 != 0)) {
+                    let expected = b.matrix.get(i, j).ok_or(Failure::Invariant {
+                        operation: "transfer matrix shape",
+                    })?;
+
+                    if w != original || raw.get(&w) != Some(&expected) {
                         return Err(Failure::Invariant {
                             operation: "transfer actual grid",
                         }
@@ -583,7 +590,7 @@ impl<'k, K: Kernel> Database<'k, K> {
                 }
             }
 
-            rows += b.n;
+            rows += b.matrix.shape().0;
         }
 
         if xs.iter().map(Vec::len).sum::<usize>() != size {
@@ -627,7 +634,7 @@ impl<'k, K: Kernel> Database<'k, K> {
                         .map(Vec::len)
                         .sum::<usize>())
                         * std::mem::size_of::<i128>()
-                    + b.matrix.len() * 8
+                    + b.matrix.shape().0 * std::mem::size_of::<u64>()
             })
             .sum()
     }

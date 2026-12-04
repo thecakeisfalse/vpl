@@ -50,13 +50,18 @@ fn diagnostic_text_cannot_change_failure_classification() {
 fn wrapped_failures_keep_concrete_sources() {
     let kernel = RunError::Kernel(kernel::Error::SingularMatrix);
     let parse = serde_json::from_str::<serde_json::Value>("{").unwrap_err();
-    let serialization = RunError::from(parse);
+    let search = RunError::Search(search::Error::callback(parse));
 
     assert_eq!(
         kernel.source().unwrap().downcast_ref::<kernel::Error>(),
         Some(&kernel::Error::SingularMatrix)
     );
-    assert!(serialization.source().unwrap().is::<serde_json::Error>());
+    assert!(
+        search
+            .source()
+            .and_then(|source| source.source())
+            .is_some_and(|source| source.is::<serde_json::Error>())
+    );
 }
 
 #[test]

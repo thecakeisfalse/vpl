@@ -79,5 +79,5 @@ fn generic_symbols_use_the_same_physical_transcript() {
     assert_eq!(seen, vec![Vec::<String>::new()]);
     assert_eq!(result.stats().mq, 1);
     assert!(result.seed_report().empty_list_fallback);
-    assert!(result.acquisition_report().unwrap().is_none());
+    assert!(result.acquisition_report().is_none());
 }

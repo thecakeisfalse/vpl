@@ -146,9 +146,6 @@ pub enum RunError {
     /// The acquisition proposal state failed.
     #[error("{0}")]
     Acquisition(#[source] SharedError<dyn std::error::Error + Send + Sync>),
-    /// A report could not be serialized.
-    #[error("report serialization failed: {0}")]
-    Serialization(#[source] SharedError<serde_json::Error>),
     /// Monotonic and civil clocks diverged beyond the allowed tolerance.
     #[error("clock drift: monotonic={monotonic:?}, civil={civil:?}")]
     ClockDrift {
@@ -231,12 +228,6 @@ impl From<RunError> for search::Error {
     }
 }
 
-impl From<serde_json::Error> for RunError {
-    fn from(error: serde_json::Error) -> Self {
-        Self::Serialization(error.into())
-    }
-}
-
 impl From<std::time::SystemTimeError> for RunError {
     fn from(error: std::time::SystemTimeError) -> Self {
         Self::ClockGuard {
@@ -292,10 +283,7 @@ impl RunError {
 
     pub(crate) fn is_invariant(&self) -> bool {
         match self {
-            Self::Model(_)
-            | Self::Invariant { .. }
-            | Self::Acquisition(_)
-            | Self::Serialization(_) => true,
+            Self::Model(_) | Self::Invariant { .. } | Self::Acquisition(_) => true,
             Self::Kernel(source) => !matches!(source, kernel::Error::SingularMatrix),
             Self::Inference(source) => source.is_invariant(),
             _ => false,

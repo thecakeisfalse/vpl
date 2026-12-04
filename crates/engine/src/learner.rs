@@ -122,7 +122,7 @@ impl<'k, K: Kernel, F: VpaTreeLearning<'k, K>> Learner<'k, K, F> {
             });
         }
 
-        let seeded = run::learn_recovery_with(
+        let outcome = run::learn_recovery_with(
             run::RunInput {
                 alphabet: alphabet_size,
                 limits,
@@ -141,6 +141,6 @@ impl<'k, K: Kernel, F: VpaTreeLearning<'k, K>> Learner<'k, K, F> {
             },
         );
 
-        Ok(LearningResult::from_run(alphabet_size, seeded))
+        Ok(LearningResult::from_run(alphabet_size, outcome))
     }
 }

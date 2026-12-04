@@ -103,7 +103,12 @@ fn canonical_patterns_deduplicate_and_shorter_anchors_replace_the_worst() {
 
     assert_eq!(source.anchors.len(), BANK_LIMIT);
     assert_eq!(source.ingest(&[], 100).unwrap(), Disposition::Admitted);
-    assert!(source.anchors.iter().any(|anchor| anchor.word.is_empty()));
+    assert!(
+        source
+            .anchors
+            .iter()
+            .any(|anchor| anchor.pattern.is_empty())
+    );
     assert_eq!(source.stats().replacements, 1);
 }
 
@@ -139,5 +144,5 @@ fn retention_has_a_word_limit_and_no_byte_reservation_protocol() {
         source.ingest(&vec![0; LARGE_WORD + 1], 2).unwrap(),
         Disposition::LengthTruncated
     );
-    assert_eq!(source.anchors[0].word.len(), LARGE_WORD);
+    assert_eq!(source.anchors[0].pattern.len(), LARGE_WORD);
 }

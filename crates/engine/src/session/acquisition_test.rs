@@ -130,10 +130,13 @@ fn rejection_before_membership_keeps_the_proposal_uncommitted() {
     ));
     assert_eq!(source.stats.fresh_mq, 0);
     assert_eq!(source.actor.stats().committed, 1);
-    assert_eq!(source.actor.pending_word(), Some([1].as_slice()));
     assert!(!rt.borrow().raw.contains_key(&vec![1]));
 
-    drop(source);
+    let report = source.into_report();
+
+    assert_eq!(report.pending_word, Some(vec![1]));
+    assert_eq!(report.generator.committed, 1);
+    assert_eq!(report.stopped, "query_stopped");
 
     assert_eq!(rt.borrow().stats.mq, 1);
 }
@@ -164,7 +167,12 @@ fn a_late_served_positive_is_recorded_and_committed_before_stop() {
     assert_eq!(source.stats.fresh_mq, 1);
     assert_eq!(source.stats.fresh_true, 1);
     assert_eq!(source.stats.withdrawals, 1);
-    assert_eq!(source.actor.stats().committed, 2);
+    let report = source.into_report();
+
+    assert_eq!(report.generator.committed, 2);
+    assert!(report.pending_word.is_none());
+    assert_eq!(report.stats.fresh_mq, 1);
+    assert_eq!(report.stats.withdrawals, 1);
     assert_eq!(rt.borrow().raw.get(&vec![1]), Some(&true));
     assert!(rt.borrow().slots[0].published.is_none());
 }
@@ -178,13 +186,14 @@ fn stopping_and_serializing_do_not_issue_queries_or_create_cleanup_debt() {
     let mut source = AdaptiveSource::new(2, &rt);
 
     source.round(&rt).unwrap();
-    source.stop();
 
     let before = rt.borrow().stats.mq;
-    let report: serde_json::Value = serde_json::from_str(&source.json().unwrap()).unwrap();
+    let report = source.into_report();
+    let encoded = report.json();
 
-    source.round(&rt).unwrap();
-    drop(source);
+    assert_eq!(encoded, report.json());
+
+    let report: serde_json::Value = serde_json::from_str(&encoded).unwrap();
 
     assert_eq!(rt.borrow().stats.mq, before);
     assert_eq!(report["stopped"], "trajectory_stopped");

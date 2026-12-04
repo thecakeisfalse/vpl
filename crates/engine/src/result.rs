@@ -1,12 +1,17 @@
 //! Validated learning outcome, paid evidence and optional acquisition diagnostics.
 
-use crate::run_error::RunError;
-use crate::{Error, LearningStats, RankCertificate, SeedReport, SolverMetrics, session::run};
+use crate::{
+    Error, LearningStats, RankCertificate, SeedReport, SlotSummary, SolverMetrics, session::run,
+};
 use inference::tree::TermId;
-use kernel::Role;
 use model::{ModelOperation, TreeAutomaton, VpaHypothesis};
-use std::result::Result;
 use std::{collections::BTreeMap, rc::Rc, time::Instant};
+
+enum ModelState<A: TreeAutomaton> {
+    Available(Rc<VpaHypothesis<A>>),
+    Absent,
+    Invalid(Error),
+}
 
 /// A practical bounded outcome, with complete work telemetry.
 ///
@@ -17,22 +22,18 @@ use std::{collections::BTreeMap, rc::Rc, time::Instant};
 /// this is a NoModel result, never an equivalence conclusion.
 #[must_use = "inspect the stop reason, model validation error, transcript"]
 pub struct LearningResult<A: TreeAutomaton> {
-    model: Option<Rc<VpaHypothesis<A>>>,
-    model_validation_error: Option<Error>,
+    model: ModelState<A>,
     validation_us: u128,
-    outcome: run::Outcome<A>,
-    seeds: SeedReport,
+    report: run::RunReport,
 }
 
 impl<A: TreeAutomaton> LearningResult<A> {
-    pub(crate) fn from_run(alphabet_size: usize, mut seeded: run::SeededOutcome<A>) -> Self {
+    pub(crate) fn from_run(alphabet_size: usize, outcome: run::Outcome<A>) -> Self {
+        let run::Outcome { hyp, report } = outcome;
         let validation_started = Instant::now();
 
         let validated = (|| {
-            let model = seeded
-                .outcome
-                .hyp
-                .take()
+            let model = hyp
                 .map(|hyp| {
                     if hyp.model().alphabet_size() != alphabet_size {
                         return Err(Error::InvalidModel {
@@ -45,7 +46,7 @@ impl<A: TreeAutomaton> LearningResult<A> {
                 .transpose()?;
 
             if let Some(model) = &model {
-                for (word, &label) in &seeded.outcome.raw {
+                for (word, &label) in &report.raw {
                     if model.accepts_indices(word).map_err(Error::Model)? != label {
                         return Err(Error::InvalidModel {
                             reason: "model disagrees with paid transcript",
@@ -59,64 +60,69 @@ impl<A: TreeAutomaton> LearningResult<A> {
 
         let validation_us = validation_started.elapsed().as_micros();
 
-        let (model, model_validation_error) = match validated {
-            Ok(model) => (model, None),
-            Err(error) => (None, Some(error)),
+        let model = match validated {
+            Ok(Some(model)) => ModelState::Available(model),
+            Ok(None) => ModelState::Absent,
+            Err(error) => ModelState::Invalid(error),
         };
 
         Self {
             model,
-            model_validation_error,
             validation_us,
-            outcome: seeded.outcome,
-            seeds: seeded.seeds,
+            report,
         }
     }
 
     /// A model checked against every paid transcript entry, if one survived.
     pub fn model(&self) -> Option<&VpaHypothesis<A>> {
-        self.model.as_deref()
+        match &self.model {
+            ModelState::Available(model) => Some(model.as_ref()),
+            ModelState::Absent | ModelState::Invalid(_) => None,
+        }
     }
 
     /// Why an internal model was withheld, preserving diagnostics and transcript.
     /// An error means NoModel; it does not mean Equivalent or reject the language.
     pub fn model_validation_error(&self) -> Option<&Error> {
-        self.model_validation_error.as_ref()
+        match &self.model {
+            ModelState::Invalid(error) => Some(error),
+            ModelState::Available(_) | ModelState::Absent => None,
+        }
     }
 
     /// Original stop code, including budget, solver and bootstrap failures.
     pub fn stop_reason(&self) -> &crate::Termination {
-        &self.outcome.stop
+        &self.report.stop
     }
 
     /// Complete work counters.
     pub fn stats(&self) -> &LearningStats {
-        &self.outcome.stats
+        &self.report.stats
     }
 
     /// Adapter call count and total time measured by the learner.
     pub fn solver_metrics(&self) -> &SolverMetrics {
-        &self.outcome.solver
+        &self.report.solver
     }
 
     /// Optional-seed report, including empty-list fallback.
     pub fn seed_report(&self) -> &SeedReport {
-        &self.seeds
+        &self.report.seeds
     }
 
     /// Actual paid labels, ordered lexicographically by compact word indices.
     pub fn transcript(&self) -> &BTreeMap<Vec<usize>, bool> {
-        &self.outcome.raw
+        &self.report.raw
     }
 
     /// Positive observations in physical MQ order, paired with the MQ number.
     pub fn positive_observations(&self) -> &[(usize, Vec<usize>)] {
-        &self.outcome.positives
+        &self.report.positives
     }
 
     /// Learning elapsed microseconds before model-publication validation.
     pub fn elapsed_micros(&self) -> u128 {
-        self.outcome.elapsed_us
+        self.report.elapsed_us
     }
 
     /// Additional public validation time in microseconds, including model shape
@@ -128,61 +134,42 @@ impl<A: TreeAutomaton> LearningResult<A> {
 
     /// Number of retained arena nodes at stop.
     pub fn nodes(&self) -> usize {
-        self.outcome.nodes
+        self.report.nodes
     }
 
     /// Completed search level; not an equivalence certificate.
     pub fn level(&self) -> usize {
-        self.outcome.level
+        self.report.level
     }
 
     /// Retained rank clauses and certificates.
     pub fn rank_certificates(&self) -> &[RankCertificate] {
-        &self.outcome.clauses
+        &self.report.clauses
     }
 
     /// Original certificate arena node identifiers, operations and children.
     pub fn certificate_nodes(&self) -> &[(TermId, ModelOperation, Vec<TermId>)] {
-        &self.outcome.certificate_nodes
+        &self.report.certificate_nodes
     }
 
-    /// Each worker's visibility roles, rank and optional stop reason.
-    pub fn slot_summary(&self) -> &[(Vec<Role>, usize, Option<crate::Termination>)] {
-        &self.outcome.slot_summary
-    }
-
-    /// Each worker's component dimensions, in slot order.
-    pub fn slot_dimensions(&self) -> &[Vec<usize>] {
-        &self.outcome.slot_dimensions
-    }
-
-    /// Each worker's branch identifier, in slot order.
-    pub fn slot_branches(&self) -> &[usize] {
-        &self.outcome.slot_branches
-    }
-
-    /// Each worker's conditional well-matched mode, in slot order.
-    pub fn slot_well_matched(&self) -> &[bool] {
-        &self.outcome.slot_wm
+    /// Final state of each worker slot, in stable slot order.
+    pub fn slots(&self) -> &[SlotSummary] {
+        &self.report.slots
     }
 
     /// Each branch's current rank ceiling (`Branch.d`) and optional stop reason.
     pub fn branch_summary(&self) -> &[(usize, Option<crate::Termination>)] {
-        &self.outcome.branch_summary
+        &self.report.branch_summary
     }
 
     /// Original well-matched certificate flags, in retained certificate order.
     pub fn well_matched_certificates(&self) -> &[bool] {
-        &self.outcome.wm_certificates
+        &self.report.wm_certificates
     }
 
     /// Optional acquisition diagnostics, with ordinary automatic memory ownership.
-    pub fn acquisition_report(&self) -> Result<Option<String>, RunError> {
-        self.outcome
-            .acq
-            .as_ref()
-            .map(|source| source.json())
-            .transpose()
+    pub fn acquisition_report(&self) -> Option<String> {
+        self.report.acq.as_ref().map(|report| report.json())
     }
 }
 

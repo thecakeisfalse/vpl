@@ -19,7 +19,6 @@ pub use config::{ConditionalPolicy, LearningConfig};
 #[cfg(feature = "z3")]
 pub use defaults::{learn, learn_indices};
 pub use error::{Error, Result};
-pub use inference::TermId;
 pub use inference::{
     BracketAnchor, BracketHint, DefaultLocalSearch, LocalGraph, LocalProbe, LocalSearchPolicy,
     RankCertificate,
@@ -28,12 +27,14 @@ pub use inference::{Error as InferenceError, Limit as InferenceLimit};
 pub use inference::{
     LinearTreeFactory, LinearTreeLearner, TreeLearner, TreeLearnerFactory, VpaTreeLearning,
 };
+pub use inference::{TermDomain, TermId};
 pub use learner::Learner;
 pub use run_error::{RunError, StopReason, Termination};
 pub use session::Stats as LearningStats;
 pub use session::bootstrap::SeedReport;
 
 pub use result::LearningResult;
+pub use session::run::SlotSummary;
 pub use solver::Metrics as SolverMetrics;
 
 pub use inference::{RoleBound, RoleGuard, RoleProblem, RoleSolver, SolveOutcome, SolverError};

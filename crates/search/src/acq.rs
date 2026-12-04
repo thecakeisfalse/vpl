@@ -164,7 +164,6 @@ pub struct Stats {
 }
 
 struct Anchor {
-    word: Vec<usize>,
     types: Vec<usize>,
     pattern: Vec<usize>,
     mq: usize,
@@ -252,7 +251,6 @@ impl Acquisition {
         }
 
         let incoming = Anchor {
-            word: word.to_vec(),
             types,
             pattern,
             mq,
@@ -265,15 +263,15 @@ impl Acquisition {
             let mut worst = 0;
 
             for id in 1..self.anchors.len() {
-                let rank = |id: usize| (self.anchors[id].word.len(), self.anchors[id].mq);
+                let rank = |id: usize| (self.anchors[id].pattern.len(), self.anchors[id].mq);
 
                 if rank(id) > rank(worst) {
                     worst = id;
                 }
             }
 
-            if (incoming.word.len(), incoming.mq)
-                >= (self.anchors[worst].word.len(), self.anchors[worst].mq)
+            if (incoming.pattern.len(), incoming.mq)
+                >= (self.anchors[worst].pattern.len(), self.anchors[worst].mq)
             {
                 self.stats.rejected += 1;
                 return Ok(Disposition::Rejected);

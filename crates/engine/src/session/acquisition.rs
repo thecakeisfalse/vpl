@@ -31,6 +31,24 @@ pub(crate) struct AdaptiveSource {
     stats: SourceStats,
 }
 
+#[derive(serde::Serialize)]
+pub(crate) struct AcquisitionReport {
+    method: &'static str,
+    stats: SourceStats,
+    generator: search::acq::Stats,
+    processed_positives: usize,
+    allowance: usize,
+    stopped: &'static str,
+    pending_word: Option<Vec<usize>>,
+}
+
+impl AcquisitionReport {
+    pub(crate) fn json(&self) -> String {
+        serde_json::to_string(self)
+            .expect("acquisition report contains only serializable scalar and sequence data")
+    }
+}
+
 fn acquisition_error(error: search::acq::Error) -> RunError {
     let source: Arc<dyn std::error::Error + Send + Sync> = Arc::new(error);
 
@@ -51,10 +69,6 @@ impl AdaptiveSource {
             stopped: None,
             stats: SourceStats::default(),
         }
-    }
-
-    pub(crate) fn stop(&mut self) {
-        self.stopped.get_or_insert("trajectory_stopped");
     }
 
     pub(crate) fn round<K: Kernel, A: TreeAutomaton>(
@@ -141,27 +155,16 @@ impl AdaptiveSource {
         result
     }
 
-    pub(crate) fn json(&self) -> RunResult<String> {
-        #[derive(serde::Serialize)]
-        struct Report<'a> {
-            method: &'static str,
-            stats: &'a SourceStats,
-            generator: search::acq::Stats,
-            processed_positives: usize,
-            allowance: usize,
-            stopped: Option<&'static str>,
-            pending_word: Option<&'a [usize]>,
-        }
-
-        Ok(serde_json::to_string(&Report {
+    pub(crate) fn into_report(self) -> AcquisitionReport {
+        AcquisitionReport {
             method: "adaptive",
-            stats: &self.stats,
+            stats: self.stats,
             generator: self.actor.stats(),
             processed_positives: self.observed,
             allowance: self.allowance,
-            stopped: self.stopped,
-            pending_word: self.actor.pending_word(),
-        })?)
+            stopped: self.stopped.unwrap_or("trajectory_stopped"),
+            pending_word: self.actor.pending_word().map(<[usize]>::to_vec),
+        }
     }
 }
 

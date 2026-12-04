@@ -63,17 +63,20 @@ impl Context {
     }
 }
 
+struct Source {
+    word: Vec<usize>,
+    deletion_cursor: usize,
+}
+
 struct Search<F> {
     probe: F,
     answers: BTreeMap<Vec<usize>, bool>,
     positives: Vec<Vec<usize>>,
-    sources: Vec<Vec<usize>>,
-    deletion_cursors: Vec<usize>,
+    sources: Vec<Source>,
     fragments: Vec<Vec<usize>>,
     fragment_set: BTreeSet<Vec<usize>>,
     contexts: Vec<Context>,
     context_index: BTreeMap<(Vec<usize>, Vec<usize>), usize>,
-    queries: usize,
     deletion_source_cursor: usize,
     substitution_cursor: usize,
     recursion_cursor: usize,
@@ -100,12 +103,10 @@ pub fn discover(
         answers: BTreeMap::new(),
         positives: Vec::new(),
         sources: Vec::new(),
-        deletion_cursors: Vec::new(),
         fragments: Vec::new(),
         fragment_set: BTreeSet::new(),
         contexts: Vec::new(),
         context_index: BTreeMap::new(),
-        queries: 0,
         deletion_source_cursor: 0,
         substitution_cursor: 0,
         recursion_cursor: 0,
@@ -139,7 +140,7 @@ pub fn discover(
         }
 
         for round in 0..CONFIG.budget.rounds {
-            if search.queries >= CONFIG.budget.queries {
+            if search.answers.len() >= CONFIG.budget.queries {
                 break;
             }
 
@@ -159,7 +160,7 @@ pub fn discover(
     Ok(Discovery {
         generated_positives: search.positives.len() - seed_positives,
         positives: search.positives,
-        queries: search.queries,
+        queries: search.answers.len(),
         rejected_seeds,
         inferred_types: search
             .contexts
@@ -177,11 +178,9 @@ impl<F: FnMut(&[usize]) -> Result<bool, Error>> Search<F> {
             return Ok(Some(*answer));
         }
 
-        if self.queries >= CONFIG.budget.queries {
+        if self.answers.len() >= CONFIG.budget.queries {
             return Ok(None);
         }
-
-        self.queries += 1;
 
         let answer = (self.probe)(word)?;
 
@@ -193,8 +192,10 @@ impl<F: FnMut(&[usize]) -> Result<bool, Error>> Search<F> {
             if self.sources.len() < CONFIG.retention.sources
                 && word.len() <= CONFIG.retention.word_length
             {
-                self.sources.push(word.to_vec());
-                self.deletion_cursors.push(0);
+                self.sources.push(Source {
+                    word: word.to_vec(),
+                    deletion_cursor: 0,
+                });
             }
         }
 
@@ -210,24 +211,23 @@ impl<F: FnMut(&[usize]) -> Result<bool, Error>> Search<F> {
     }
 
     fn extract(&mut self, limit: usize, round: usize) {
-        let sources = self.sources.clone();
-        let plans: Vec<_> = sources
+        let plans: Vec<_> = self
+            .sources
             .iter()
-            .map(|w| spans(w.len(), CONFIG.sampling.spans_per_source))
+            .map(|source| spans(source.word.len(), CONFIG.sampling.spans_per_source))
             .collect();
 
         for depth in 0..CONFIG.sampling.spans_per_source {
-            for offset in 0..sources.len() {
-                let source = (offset + round) % sources.len();
-                let word = &sources[source];
+            for offset in 0..self.sources.len() {
+                let source = (offset + round) % self.sources.len();
+                let word = &self.sources[source].word;
                 let Some(&(start, end)) = plans[source].get(depth) else {
                     continue;
                 };
                 let filler = word[start..end].to_vec();
+                let key = (word[..start].to_vec(), word[end..].to_vec());
 
                 self.add_fragment(filler.clone());
-
-                let key = (word[..start].to_vec(), word[end..].to_vec());
 
                 if key.0.is_empty() && key.1.is_empty() {
                     continue;
@@ -250,24 +250,24 @@ impl<F: FnMut(&[usize]) -> Result<bool, Error>> Search<F> {
     }
 
     fn minimize(&mut self, quota: usize) -> Result<(), Error> {
-        let initial_queries = self.queries;
+        let initial_queries = self.answers.len();
         let mut work = 0;
 
         let plans: Vec<_> = self
             .sources
             .iter()
-            .map(|w| spans(w.len(), CONFIG.sampling.spans_per_source))
+            .map(|source| spans(source.word.len(), CONFIG.sampling.spans_per_source))
             .collect();
 
         let mut unfinished = plans
             .iter()
             .enumerate()
-            .filter(|(id, plan)| self.deletion_cursors[*id] < plan.len())
+            .filter(|(id, plan)| self.sources[*id].deletion_cursor < plan.len())
             .count();
 
         while unfinished != 0
-            && self.queries - initial_queries < quota
-            && self.queries < CONFIG.budget.queries
+            && self.answers.len() - initial_queries < quota
+            && self.answers.len() < CONFIG.budget.queries
             && work < CONFIG.budget.proposals_per_stage
         {
             work += 1;
@@ -276,15 +276,16 @@ impl<F: FnMut(&[usize]) -> Result<bool, Error>> Search<F> {
 
             self.deletion_source_cursor += 1;
 
-            let word = &self.sources[id];
-            let cursor = self.deletion_cursors[id];
+            let source = &mut self.sources[id];
+            let word = &source.word;
+            let cursor = source.deletion_cursor;
             let Some(&(start, end)) = plans[id].get(cursor) else {
                 continue;
             };
 
-            self.deletion_cursors[id] += 1;
+            source.deletion_cursor += 1;
 
-            if self.deletion_cursors[id] == plans[id].len() {
+            if source.deletion_cursor == plans[id].len() {
                 unfinished -= 1;
             }
 
@@ -305,13 +306,15 @@ impl<F: FnMut(&[usize]) -> Result<bool, Error>> Search<F> {
             return Ok(());
         }
 
-        let initial_queries = self.queries;
+        let initial_queries = self.answers.len();
         let mut order: Vec<_> = (0..self.fragments.len()).collect();
 
         order.sort_by_key(|&id| self.fragments[id].len());
 
         for _ in 0..CONFIG.budget.proposals_per_stage {
-            if self.queries - initial_queries >= quota || self.queries >= CONFIG.budget.queries {
+            if self.answers.len() - initial_queries >= quota
+                || self.answers.len() >= CONFIG.budget.queries
+            {
                 break;
             }
 
@@ -338,7 +341,7 @@ impl<F: FnMut(&[usize]) -> Result<bool, Error>> Search<F> {
     }
 
     fn recurse(&mut self, quota: usize) -> Result<(), Error> {
-        let initial_queries = self.queries;
+        let initial_queries = self.answers.len();
 
         let mut plans = Vec::new();
 
@@ -380,7 +383,9 @@ impl<F: FnMut(&[usize]) -> Result<bool, Error>> Search<F> {
         }
 
         for _ in 0..CONFIG.budget.proposals_per_stage {
-            if self.queries - initial_queries >= quota || self.queries >= CONFIG.budget.queries {
+            if self.answers.len() - initial_queries >= quota
+                || self.answers.len() >= CONFIG.budget.queries
+            {
                 break;
             }
 

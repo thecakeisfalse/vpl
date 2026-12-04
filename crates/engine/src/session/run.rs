@@ -8,7 +8,7 @@ use kernel::{Kernel, MAX_DIMENSION, Role, RoleConstraints, RoleStep};
 use crate::config::Limits;
 
 use crate::session::Stats;
-use crate::session::acquisition::AdaptiveSource;
+use crate::session::acquisition::{AcquisitionReport, AdaptiveSource};
 use crate::session::bootstrap::SeedReport;
 
 use crate::session::admission::{Admission, Step};
@@ -46,9 +46,31 @@ fn count_error(error: ::kernel::Error) -> RunError {
     }
 }
 
+/// Final state of one learning slot, independent of other slots' vector lengths.
+#[derive(Debug)]
+pub struct SlotSummary {
+    /// Visibility assignment used by this slot.
+    pub roles: Vec<Role>,
+    /// Total dimension of its retained observation basis.
+    pub rank: usize,
+    /// Per-sort dimensions in signature order.
+    pub dimensions: Vec<usize>,
+    /// Constructor language admitted by the slot's basis.
+    pub domain: TermDomain,
+    /// Coordinator branch that owns the slot.
+    pub branch: usize,
+    /// Optional worker stop; a stopped worker may retain a valid publication.
+    pub stop: Option<crate::Termination>,
+}
+
 pub(crate) struct Outcome<A: TreeAutomaton> {
-    pub acq: Option<AdaptiveSource>,
     pub hyp: Option<TreeHypothesis<A>>,
+    pub report: RunReport,
+}
+
+pub(crate) struct RunReport {
+    pub seeds: SeedReport,
+    pub acq: Option<AcquisitionReport>,
     pub level: usize,
     pub stop: Termination,
     pub stats: Stats,
@@ -59,10 +81,7 @@ pub(crate) struct Outcome<A: TreeAutomaton> {
     pub nodes: usize,
     pub clauses: Vec<RankCertificate>,
     pub certificate_nodes: Vec<(TermId, Op, Vec<TermId>)>,
-    pub slot_summary: Vec<(Vec<Role>, usize, Option<Termination>)>,
-    pub slot_dimensions: Vec<Vec<usize>>,
-    pub slot_branches: Vec<usize>,
-    pub slot_wm: Vec<bool>,
+    pub slots: Vec<SlotSummary>,
     pub branch_summary: Vec<(usize, Option<Termination>)>,
     pub wm_certificates: Vec<bool>,
 }
@@ -180,11 +199,6 @@ fn retained_slot<'k, K: Kernel, A: TreeAutomaton + 'k>(
         .map(|(id, _)| id)
 }
 
-pub(crate) struct SeededOutcome<A: TreeAutomaton> {
-    pub outcome: Outcome<A>,
-    pub seeds: SeedReport,
-}
-
 impl<C: RoleConstraints> Branch<C> {
     fn stop_counts<'k, K: Kernel, A: TreeAutomaton + 'k>(
         &mut self,
@@ -248,7 +262,7 @@ pub(crate) struct RunPorts<
     pub bootstrap: Box<dyn crate::Explorer<'k, F::Automaton> + 'k>,
 }
 
-fn run_recovery<
+pub(crate) fn learn_recovery_with<
     'o,
     'k: 'o,
     K: Kernel,
@@ -257,9 +271,13 @@ fn run_recovery<
 >(
     input: RunInput<'_>,
     oracle: impl FnMut(&[usize]) -> bool + 'o,
-    report: &mut SeedReport,
     ports: RunPorts<'_, 'k, K, A, F>,
 ) -> Outcome<A> {
+    let mut seed_report = SeedReport {
+        supplied_words: input.seeds.len(),
+        empty_list_fallback: input.seeds.is_empty(),
+        ..Default::default()
+    };
     let RunInput {
         alphabet,
         limits,
@@ -323,9 +341,9 @@ fn run_recovery<
     let mut repaired = None;
 
     let bootstrapped = if seeds.is_empty() {
-        search_bootstrap(&rt, alphabet, bootstrap, report)
+        search_bootstrap(&rt, alphabet, bootstrap, &mut seed_report)
     } else {
-        seed_bootstrap(&rt, alphabet, seeds, report)
+        seed_bootstrap(&rt, alphabet, seeds, &mut seed_report)
     };
 
     match bootstrapped {
@@ -1077,9 +1095,7 @@ fn run_recovery<
         drop(tasks);
     }
 
-    if let Some(source) = &mut acq {
-        source.stop();
-    }
+    let acq = acq.map(AdaptiveSource::into_report);
 
     if repaired.is_none()
         && !fatal
@@ -1108,7 +1124,7 @@ fn run_recovery<
         }
     }
 
-    report.context_search = Some(recovery.json(&directed, &admission));
+    seed_report.context_search = Some(recovery.json(&directed, &admission));
 
     let mut r = rt.borrow_mut();
 
@@ -1163,62 +1179,37 @@ fn run_recovery<
         .certificate_nodes(clauses.iter().flat_map(|c| c.roots.iter().copied()));
 
     Outcome {
-        acq,
         hyp,
-        level,
-        stop,
-        stats: std::mem::take(&mut r.stats),
-        solver,
-        raw: std::mem::take(&mut r.raw),
-        positives: std::mem::take(&mut r.positives),
-        elapsed_us: r.start.elapsed().as_micros(),
-        nodes: r.arena.len(),
-        clauses,
-        certificate_nodes,
-        slot_branches: r.slots.iter().map(|s| s.branch).collect(),
-        slot_wm: r
-            .slots
-            .iter()
-            .map(|s| s.basis.domain() == TermDomain::WellMatched)
-            .collect(),
-        branch_summary: branches.into_iter().map(|b| (b.d, b.stopped)).collect(),
-        wm_certificates,
-        slot_dimensions: r
-            .slots
-            .iter()
-            .map(|s| s.basis.dimensions().collect())
-            .collect(),
-        slot_summary: std::mem::take(&mut r.slots)
-            .into_iter()
-            .map(|s| {
-                let rank = s.basis.rank();
-                (s.basis.roles().to_vec(), rank, s.stop)
-            })
-            .collect(),
-    }
-}
-
-pub(crate) fn learn_recovery_with<
-    'o,
-    'k: 'o,
-    K: Kernel,
-    A: TreeAutomaton + 'k,
-    F: VpaTreeLearning<'k, K, Automaton = A>,
->(
-    input: RunInput<'_>,
-    oracle: impl FnMut(&[usize]) -> bool + 'o,
-    ports: RunPorts<'_, 'k, K, A, F>,
-) -> SeededOutcome<A> {
-    let mut report = SeedReport {
-        supplied_words: input.seeds.len(),
-        empty_list_fallback: input.seeds.is_empty(),
-        ..Default::default()
-    };
-    let outcome = run_recovery(input, oracle, &mut report, ports);
-
-    SeededOutcome {
-        outcome,
-        seeds: report,
+        report: RunReport {
+            seeds: seed_report,
+            acq,
+            level,
+            stop,
+            stats: std::mem::take(&mut r.stats),
+            solver,
+            raw: std::mem::take(&mut r.raw),
+            positives: std::mem::take(&mut r.positives),
+            elapsed_us: r.start.elapsed().as_micros(),
+            nodes: r.arena.len(),
+            clauses,
+            certificate_nodes,
+            slots: std::mem::take(&mut r.slots)
+                .into_iter()
+                .map(|slot| SlotSummary {
+                    roles: slot.basis.roles().to_vec(),
+                    rank: slot.basis.rank(),
+                    dimensions: slot.basis.dimensions().collect(),
+                    domain: slot.basis.domain(),
+                    branch: slot.branch,
+                    stop: slot.stop,
+                })
+                .collect(),
+            branch_summary: branches
+                .into_iter()
+                .map(|branch| (branch.d, branch.stopped))
+                .collect(),
+            wm_certificates,
+        },
     }
 }
 
