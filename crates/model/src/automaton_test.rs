@@ -230,12 +230,12 @@ fn exported_simulator_checks_indices_even_after_a_rejecting_prefix() -> Result<(
 fn custom_printer_receives_original_symbols_and_preserves_its_error_type() -> Result<()> {
     struct Summary;
 
-    impl ModelPrinter<char, kernel::ExactKernel> for Summary {
+    impl<A: crate::TreeAutomaton> ModelPrinter<char, A> for Summary {
         type Error = Infallible;
 
         fn print(
             &self,
-            model: &Model<'_, kernel::ExactKernel>,
+            model: &crate::VpaHypothesis<A>,
             alphabet: &Alphabet<char>,
         ) -> std::result::Result<String, Self::Error> {
             Ok(format!(
@@ -248,7 +248,8 @@ fn custom_printer_receives_original_symbols_and_preserves_its_error_type() -> Re
 
     let model = model_with_tables(vec![Role::Internal], 1, 1)?;
     let alphabet = Alphabet::new(['x'])?;
-    let printer: &dyn ModelPrinter<char, kernel::ExactKernel, Error = Infallible> = &Summary;
+    let printer: &dyn ModelPrinter<char, crate::LinearTreeAutomaton<'_, kernel::ExactKernel>, Error = Infallible> =
+        &Summary;
     let output = printer
         .print(&model, &alphabet)
         .expect("infallible printer");

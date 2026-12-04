@@ -99,6 +99,46 @@ impl<'k, K: Kernel> LinearTreeAutomaton<'k, K> {
         Ok(Self { kernel, rank, data })
     }
 
+    /// Construct a constant language with all symbols interpreted as internal.
+    ///
+    /// # Errors
+    /// Rejects an alphabet outside the packed representation limit.
+    pub fn constant(kernel: &'k K, alphabet_size: usize, accepted: bool) -> Result<Self> {
+        if alphabet_size > MAX_ALPHABET_SIZE {
+            return Err(Error::InvalidModel {
+                reason: "alphabet size exceeds 64",
+            });
+        }
+
+        let roles = vec![Role::Internal; alphabet_size];
+        let mut dimensions = vec![0; 2 * (alphabet_size + 1)];
+
+        dimensions[0] = usize::from(accepted);
+        dimensions[1] = usize::from(accepted);
+
+        let tables = signature(&roles)
+            .into_iter()
+            .map(|operation| {
+                let rows = if operation.arity() == 0 || accepted {
+                    1
+                } else {
+                    0
+                };
+                (operation, vec![u64::from(accepted); rows])
+            })
+            .collect();
+
+        Self::new(
+            kernel,
+            &roles,
+            LinearTreeData {
+                dimensions,
+                tables,
+                final_vector: u64::from(accepted),
+            },
+        )
+    }
+
     /// Total GF(2) rank (not a claim about a minimal VPA state count).
     pub fn rank(&self) -> usize {
         self.rank
@@ -168,7 +208,6 @@ impl<'k, K: Kernel> LinearTreeAutomaton<'k, K> {
 
 impl<K: Kernel> TreeAutomaton for LinearTreeAutomaton<'_, K> {
     type State = u64;
-    type Error = Error;
 
     fn operations(&self) -> impl Iterator<Item = Op> {
         self.data.tables.keys().copied()

@@ -17,7 +17,7 @@ use std::{
 
 fn runtime(
     oracle: impl FnMut(&[usize]) -> bool + 'static,
-) -> Shared<'static, 'static, ExactKernel> {
+) -> Shared<'static, 'static, ExactKernel, model::LinearTreeAutomaton<'static, ExactKernel>> {
     Rc::new(RefCell::new(Runtime {
         kernel: &ExactKernel,
         arena: Arena::new(10000, 1024),
@@ -40,7 +40,10 @@ fn runtime(
     }))
 }
 
-fn publish(rt: &Shared<'_, 'static, ExactKernel>, accepts_one: bool) {
+fn publish(
+    rt: &Shared<'_, 'static, ExactKernel, model::LinearTreeAutomaton<'static, ExactKernel>>,
+    accepts_one: bool,
+) {
     let roles = vec![Role::Internal; 2];
     let model = Hyp::new(
         &ExactKernel,

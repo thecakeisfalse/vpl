@@ -1,7 +1,16 @@
 //! Retained representatives and distinguishing contexts for a role assignment.
 
-use crate::{TermDomain, tree::Id};
+use crate::tree::Id;
 use kernel::Role;
+
+/// Constructor language used by one observation basis.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum TermDomain {
+    /// All native VPA constructors, including unmatched calls and returns.
+    General,
+    /// Only constructors preserving well-matched words.
+    WellMatched,
+}
 
 /// Observation progress retained independently of prepared fitting matrices.
 #[derive(Clone, Debug)]

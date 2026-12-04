@@ -5,18 +5,21 @@ use crate::run_error::RunError;
 use crate::session::scheduling::recovery_slot_ceiling;
 use crate::session::{Shared, mq, tick};
 use inference::Limit as InferenceLimit;
-use inference::hypothesis::Hyp;
+use inference::hypothesis::TreeHypothesis;
 use inference::tree::{Arena, Id};
 use inference::{
     Basis, EnumerationStep, FitEvent, FitLimits, RankCertificate, RefinementKind, TermEnumeration,
     TreeLearner, TreeProposal,
 };
 use kernel::Kernel;
+use model::TreeAutomaton;
 
 /// Borrows the existing runtime; inference owns neither its ledger nor its kernel.
-struct WorkerObservations<'r, 'o, 'k, K: Kernel>(&'r Shared<'o, 'k, K>);
+struct WorkerObservations<'r, 'o, 'k, K: Kernel, A: TreeAutomaton + 'k>(&'r Shared<'o, 'k, K, A>);
 
-impl<'k, K: Kernel> inference::Observations<'k, K> for WorkerObservations<'_, '_, 'k, K> {
+impl<'k, K: Kernel, A: TreeAutomaton + 'k> inference::Observations<'k, K>
+    for WorkerObservations<'_, '_, 'k, K, A>
+{
     fn kernel(&self) -> &'k K {
         self.0.borrow().kernel
     }
@@ -63,10 +66,10 @@ impl<'k, K: Kernel> inference::Observations<'k, K> for WorkerObservations<'_, '_
     }
 }
 
-fn pending_counterexample<'k, K: Kernel>(
-    rt: &Shared<'_, 'k, K>,
+fn pending_counterexample<'k, K: Kernel, A: TreeAutomaton + 'k>(
+    rt: &Shared<'_, 'k, K, A>,
     id: usize,
-    h: &Hyp<'k, K>,
+    h: &TreeHypothesis<A>,
 ) -> Result<Option<Id>> {
     let message = rt.borrow_mut().slots.take_refutation(id);
 
@@ -88,20 +91,14 @@ fn pending_counterexample<'k, K: Kernel>(
     Ok(None)
 }
 
-pub(crate) async fn recovery_worker<'k, K: Kernel, L>(
-    rt: Shared<'_, 'k, K>,
+pub(crate) async fn recovery_worker<'k, K: Kernel, A: TreeAutomaton + 'k, L>(
+    rt: Shared<'_, 'k, K, A>,
     id: usize,
     branch_ceiling: usize,
     mut learner: L,
 ) -> Result<RankCertificate>
 where
-    L: TreeLearner<
-            'k,
-            K,
-            Automaton = model::LinearTreeAutomaton<'k, K>,
-            Snapshot = Basis,
-            Certificate = RankCertificate,
-        >,
+    L: TreeLearner<'k, K, Automaton = A, Snapshot = Basis, Certificate = RankCertificate>,
 {
     let source = WorkerObservations(&rt);
 
@@ -125,7 +122,8 @@ where
             } => (automaton, counterexample),
         };
         let roles = rt.borrow().slots[id].basis.roles().to_vec();
-        let h = Hyp::from_automaton(roles, automaton)?;
+        let rank = rt.borrow().slots[id].basis.rank();
+        let h = TreeHypothesis::from_automaton(roles, automaton, rank)?;
 
         if ce.is_none() {
             ce = rt.borrow_mut().publication_audit(&h)?;
@@ -142,7 +140,7 @@ where
 
                 tracing::debug!(
                     event = "publication", slot = id, revision = rev,
-                    rank = h.model.rank(), roles = ?h.model.roles(),
+                    rank = h.rank(), roles = ?h.model.roles(),
                     mq = r.stats.mq, polls = r.stats.polls,
                     elapsed_us = r.start.elapsed().as_micros(),
                     "Model published"

@@ -18,13 +18,12 @@ mod tree_learner;
 pub use error::{Error, Limit};
 pub use roles::{RoleBound, RoleGuard, RoleProblem, RoleSolver, SolveOutcome, SolverError};
 
-pub use basis::Basis;
-pub use linear_tree_learner::{
-    Enumeration, LinearTreeFactory, LinearTreeLearner, LinearTreeLearning, RankCertificate,
-};
+pub use basis::{Basis, TermDomain};
+pub use linear_tree_learner::{Enumeration, LinearTreeFactory, LinearTreeLearner};
+pub use rank_certificates::RankCertificate;
 pub use tree_learner::{
-    EnumerationStep, FitEvent, FitLimits, Observations, RefinementKind, TermDomain,
-    TermEnumeration, TreeLearner, TreeLearnerFactory, TreeProposal, propose,
+    EnumerationStep, FitEvent, FitLimits, Observations, RecoveryAdapter, RefinementKind,
+    TermEnumeration, TreeLearner, TreeLearnerFactory, TreeProposal, VpaTreeLearning, propose,
 };
 
 #[cfg(test)]

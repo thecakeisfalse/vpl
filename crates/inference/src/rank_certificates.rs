@@ -2,7 +2,7 @@
 
 use crate::error::{Error, Failure, Limit};
 use crate::{
-    Basis, RankCertificate, TermDomain,
+    Basis, TermDomain,
     roles::{
         GuardedDimension, RoleBound, RoleGuard as Guard, SelectedDimension, select_dimensions,
         within_rank,
@@ -15,6 +15,21 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     time::Instant,
 };
+
+/// A rank obstruction witnessed by actual labelled observations.
+#[derive(Clone, Debug)]
+pub struct RankCertificate {
+    /// Order of the nonsingular labelled observation minor.
+    pub order: usize,
+    /// Symbol roles required by this witness.
+    pub support: Vec<(usize, Role)>,
+    /// Packed rows of the labelled observation matrix.
+    pub basis: Vec<u64>,
+    /// Arena-local roots needed to reconstruct the witness.
+    pub roots: Vec<usize>,
+    /// Component indices and their witnessed dimensions.
+    pub components: Vec<(usize, usize)>,
+}
 
 #[derive(Clone, Debug)]
 struct Block {

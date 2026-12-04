@@ -75,6 +75,7 @@ fn main() -> anyhow::Result<()> {
     let kernel = kernel::ExactKernel;
     let learner = Learner::new(
         &kernel,
+        learner::LinearTreeFactory,
         learner::DirectedSearch,
         learner::Z3Solver::default(),
         learner::EnumeratingExplorer,

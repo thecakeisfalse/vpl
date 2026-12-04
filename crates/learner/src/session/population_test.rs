@@ -1,9 +1,10 @@
 use super::*;
 use inference::Limit as InferenceLimit;
+use inference::hypothesis::Hyp;
 use kernel::{ExactKernel, Role};
 use std::{cell::Cell, task::Waker};
 
-fn slot(branch: usize) -> Slot<'static, kernel::ExactKernel> {
+fn slot(branch: usize) -> Slot<model::LinearTreeAutomaton<'static, kernel::ExactKernel>> {
     Slot {
         branch,
         basis: inference::Basis::from_components(
@@ -20,7 +21,9 @@ fn slot(branch: usize) -> Slot<'static, kernel::ExactKernel> {
     }
 }
 
-fn portfolio(branches: &[usize]) -> Portfolio<'static, kernel::ExactKernel> {
+fn portfolio(
+    branches: &[usize],
+) -> Portfolio<model::LinearTreeAutomaton<'static, kernel::ExactKernel>> {
     let mut portfolio = Portfolio::default();
 
     for &branch in branches {

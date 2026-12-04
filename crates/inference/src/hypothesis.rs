@@ -1,47 +1,72 @@
-//! Immutable VPA publications backed by checked linear tree transitions.
+//! Immutable VPA publications independent of tree-state representation.
 
 use crate::tree::{Op, Result};
 use kernel::Kernel;
-use model::{Model, ModelData};
+use model::{LinearTreeAutomaton, Model, ModelData, TreeAutomaton, VpaHypothesis};
 use std::rc::Rc;
 
-/// A checked candidate together with learner-specific tree interpretation.
+/// A checked word hypothesis and the observation rank retained when it was fitted.
 #[derive(Debug)]
-pub struct Hyp<'k, K: Kernel> {
-    /// The immutable checked model shared with publications and snapshots.
-    pub model: Rc<Model<'k, K>>,
+pub struct TreeHypothesis<A: TreeAutomaton> {
+    /// Immutable word interpretation shared by publications and snapshots.
+    pub model: Rc<VpaHypothesis<A>>,
+    rank: usize,
 }
 
-impl<K: Kernel> Clone for Hyp<'_, K> {
+/// Standard publication using the packed linear tree representation.
+pub type Hyp<'k, K> = TreeHypothesis<LinearTreeAutomaton<'k, K>>;
+
+impl<A: TreeAutomaton> Clone for TreeHypothesis<A> {
     fn clone(&self) -> Self {
         Self {
             model: Rc::clone(&self.model),
+            rank: self.rank,
         }
     }
 }
 
-impl<'k, K: Kernel> Hyp<'k, K> {
+impl<A: TreeAutomaton> TreeHypothesis<A> {
+    /// Share a checked word interpretation with its retained observation rank.
+    pub fn from_model(model: VpaHypothesis<A>, rank: usize) -> Self {
+        Self {
+            model: Rc::new(model),
+            rank,
+        }
+    }
+
+    /// Bind checked transitions to their visibility map and retained observation rank.
+    pub fn from_automaton(roles: Vec<kernel::Role>, automaton: A, rank: usize) -> Result<Self> {
+        let model = VpaHypothesis::from_automaton(roles, automaton)?;
+
+        Ok(Self::from_model(model, rank))
+    }
+
+    /// Rank of the observation basis at publication, distinct from an explicit state count.
+    pub fn rank(&self) -> usize {
+        self.rank
+    }
+
+    /// Predict a word already checked against this candidate alphabet.
+    ///
+    /// # Panics
+    /// Panics for an out-of-alphabet symbol. Use the model predictor for fallible input validation.
+    pub fn accepts(&self, word: &[usize]) -> bool {
+        self.model
+            .accepts_indices(word)
+            .expect("learner words use the validated alphabet")
+    }
+}
+
+impl<'k, K: Kernel> TreeHypothesis<LinearTreeAutomaton<'k, K>> {
     /// Check candidate tables and retain the caller-owned mathematical backend.
     ///
     /// # Errors
     /// Returns an error when model shapes, dimensions or coefficients are invalid.
     pub fn new(kernel: &'k K, data: ModelData) -> Result<Self> {
-        Ok(Self {
-            model: Rc::new(Model::new(kernel, data)?),
-        })
-    }
+        let model = Model::new(kernel, data)?;
+        let rank = model.rank();
 
-    /// Attach checked tree transitions to the visibility map used by this worker.
-    /// Rejects a fitter that returned transitions for a different map.
-    pub fn from_automaton(
-        roles: Vec<kernel::Role>,
-        automaton: model::LinearTreeAutomaton<'k, K>,
-    ) -> Result<Self> {
-        let model = model::VpaHypothesis::from_automaton(roles, automaton)?;
-
-        Ok(Self {
-            model: Rc::new(model),
-        })
+        Ok(Self::from_model(model, rank))
     }
 
     /// Construct the rejecting candidate for an already validated alphabet.
@@ -54,6 +79,7 @@ impl<'k, K: Kernel> Hyp<'k, K> {
 
         Self {
             model: Rc::new(model),
+            rank: 0,
         }
     }
 
@@ -66,15 +92,5 @@ impl<'k, K: Kernel> Hyp<'k, K> {
         self.model
             .evaluate(op, left, right)
             .expect("learner operations and operands obey the model signature")
-    }
-
-    /// Predict a word already checked against this candidate alphabet.
-    ///
-    /// # Panics
-    /// Panics for an out-of-alphabet symbol. Use the model predictor for fallible input validation.
-    pub fn accepts(&self, word: &[usize]) -> bool {
-        self.model
-            .accepts_indices(word)
-            .expect("learner words use the validated alphabet")
     }
 }

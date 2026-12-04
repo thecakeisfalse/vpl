@@ -1,31 +1,33 @@
 //! Application use cases over injected mathematical, search and solver ports.
 
 use crate::{LearningConfig, LearningResult, Result, session::run};
-use inference::{LinearTreeFactory, LinearTreeLearning};
+use inference::VpaTreeLearning;
 use kernel::{Alphabet, Kernel, Word};
 
 /// One configured run with replaceable mathematics, word search and role solving.
-pub struct Learner<'k, K: Kernel, F> {
+pub struct Learner<'k, K: Kernel, F: VpaTreeLearning<'k, K>> {
     kernel: &'k K,
     tree_learning: F,
     search: Box<dyn crate::CounterexampleSearch>,
     solver: Box<dyn crate::RoleSolver>,
-    explorer: Option<Box<dyn crate::Explorer<'k, K> + 'k>>,
-    bootstrap: Box<dyn crate::Explorer<'k, K> + 'k>,
+    explorer: Option<Box<dyn crate::Explorer<'k, F::Automaton> + 'k>>,
+    bootstrap: Box<dyn crate::Explorer<'k, F::Automaton> + 'k>,
 }
 
-impl<'k, K: Kernel> Learner<'k, K, LinearTreeFactory> {
+impl<'k, K: Kernel, F: VpaTreeLearning<'k, K>> Learner<'k, K, F> {
     /// Inject mathematics, counterexample search, role solving and cold word search.
-    /// Returned models borrow this kernel; the oracle is used only during the run.
+    /// The selected representation determines whether the result borrows the kernel.
+    /// The oracle is used only during the run.
     pub fn new(
         kernel: &'k K,
+        tree_learning: F,
         search: impl crate::CounterexampleSearch + 'static,
         solver: impl crate::RoleSolver + 'static,
-        bootstrap: impl crate::Explorer<'k, K> + 'k,
+        bootstrap: impl crate::Explorer<'k, F::Automaton> + 'k,
     ) -> Self {
         Self {
             kernel,
-            tree_learning: LinearTreeFactory,
+            tree_learning,
             search: Box::new(search),
             solver: Box::new(solver),
             explorer: None,
@@ -34,10 +36,10 @@ impl<'k, K: Kernel> Learner<'k, K, LinearTreeFactory> {
     }
 }
 
-impl<'k, K: Kernel, F: LinearTreeLearning<'k, K>> Learner<'k, K, F> {
-    /// Replace fitting, refinement and checkpoint restoration for the native linear profile.
+impl<'k, K: Kernel, F: VpaTreeLearning<'k, K>> Learner<'k, K, F> {
+    /// Replace fitting, refinement and checkpoint restoration for the same representation.
     /// The factory's associated types enforce compatibility with the VPA coordinator.
-    pub fn with_tree_learner<G: LinearTreeLearning<'k, K>>(
+    pub fn with_tree_learner<G: VpaTreeLearning<'k, K, Automaton = F::Automaton>>(
         self,
         tree_learning: G,
     ) -> Learner<'k, K, G> {
@@ -52,7 +54,7 @@ impl<'k, K: Kernel, F: LinearTreeLearning<'k, K>> Learner<'k, K, F> {
     }
 
     /// Install a run-level word explorer; no concrete algorithm is selected by learner.
-    pub fn with_explorer(mut self, explorer: impl crate::Explorer<'k, K> + 'k) -> Self {
+    pub fn with_explorer(mut self, explorer: impl crate::Explorer<'k, F::Automaton> + 'k) -> Self {
         self.explorer = Some(Box::new(explorer));
         self
     }
@@ -64,7 +66,7 @@ impl<'k, K: Kernel, F: LinearTreeLearning<'k, K>> Learner<'k, K, F> {
         oracle: &mut impl FnMut(&[S]) -> bool,
         seeds: &[Word],
         config: &LearningConfig,
-    ) -> Result<LearningResult<'k, K>> {
+    ) -> Result<LearningResult<F::Automaton>> {
         config.validate(alphabet.len())?;
 
         for seed in seeds {
@@ -100,7 +102,7 @@ impl<'k, K: Kernel, F: LinearTreeLearning<'k, K>> Learner<'k, K, F> {
         oracle: impl FnMut(&[usize]) -> bool,
         seeds: &[Vec<usize>],
         config: &LearningConfig,
-    ) -> Result<LearningResult<'k, K>> {
+    ) -> Result<LearningResult<F::Automaton>> {
         let limits = config.limits(alphabet_size)?;
 
         if config.adaptive_acq && self.explorer.is_some() {

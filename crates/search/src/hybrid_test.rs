@@ -33,7 +33,7 @@ struct Corpus {
     scans: RefCell<Vec<usize>>,
 }
 
-impl ExplorationCorpus<'static, kernel::ExactKernel> for Corpus {
+impl ExplorationCorpus<model::LinearTreeAutomaton<'static, kernel::ExactKernel>> for Corpus {
     fn labels(&self) -> &BTreeMap<Vec<usize>, bool> {
         &self.known
     }
@@ -44,7 +44,10 @@ impl ExplorationCorpus<'static, kernel::ExactKernel> for Corpus {
         self.models.len()
     }
 
-    fn publication(&self, slot: usize) -> Option<ModelSnapshot<'static, kernel::ExactKernel>> {
+    fn publication(
+        &self,
+        slot: usize,
+    ) -> Option<ModelSnapshot<model::LinearTreeAutomaton<'static, kernel::ExactKernel>>> {
         self.scans.borrow_mut().push(slot);
 
         let (revision, model) = self.models.get(slot)?;
@@ -67,7 +70,7 @@ fn corpus() -> Corpus {
     }
 }
 
-fn search() -> HybridSearch<'static, kernel::ExactKernel> {
+fn search() -> HybridSearch<model::LinearTreeAutomaton<'static, kernel::ExactKernel>> {
     HybridSearch::new(
         1,
         &[],

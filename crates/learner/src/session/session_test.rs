@@ -1,11 +1,17 @@
 use super::*;
 use crate::session::population::{Published, Slot};
+use inference::hypothesis::Hyp;
 use kernel::Role;
 use std::cell::Cell;
 
 fn runtime(
     oracle: impl FnMut(&[usize]) -> bool + 'static,
-) -> Runtime<'static, 'static, kernel::ExactKernel> {
+) -> Runtime<
+    'static,
+    'static,
+    kernel::ExactKernel,
+    model::LinearTreeAutomaton<'static, kernel::ExactKernel>,
+> {
     Runtime {
         kernel: &kernel::ExactKernel,
         arena: Arena::new(100, 8),

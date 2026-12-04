@@ -4,6 +4,7 @@ use crate::run_error::Result;
 use crate::run_error::{RunError, StopReason};
 use crate::session::{Shared, charge};
 use kernel::Kernel;
+use model::TreeAutomaton;
 
 const SEED_VALIDATION_CHUNK: usize = 256;
 
@@ -44,8 +45,8 @@ impl SeedReport {
     }
 }
 
-pub(crate) fn seed_bootstrap<'k, K: Kernel>(
-    rt: &Shared<'_, 'k, K>,
+pub(crate) fn seed_bootstrap<'k, K: Kernel, A: TreeAutomaton + 'k>(
+    rt: &Shared<'_, 'k, K, A>,
     alphabet: usize,
     seeds: &[Vec<usize>],
     report: &mut SeedReport,
@@ -111,10 +112,10 @@ pub(crate) fn seed_bootstrap<'k, K: Kernel>(
 }
 
 /// Run an injected cold-search policy until an actual positive or a typed stop.
-pub(crate) fn search_bootstrap<'k, K: Kernel>(
-    rt: &Shared<'_, 'k, K>,
+pub(crate) fn search_bootstrap<'k, K: Kernel, A: TreeAutomaton + 'k>(
+    rt: &Shared<'_, 'k, K, A>,
     alphabet: usize,
-    provider: Box<dyn crate::Explorer<'k, K> + 'k>,
+    provider: Box<dyn crate::Explorer<'k, A> + 'k>,
     report: &mut SeedReport,
 ) -> Result<Vec<usize>> {
     let mut controller =

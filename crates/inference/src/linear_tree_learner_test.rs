@@ -440,7 +440,6 @@ mod replaceable_learning {
 
     impl TreeAutomaton for TableAutomaton {
         type State = LengthState;
-        type Error = model::Error;
 
         fn operations(&self) -> impl Iterator<Item = Op> {
             [Op::E(0), Op::I(0, 0), Op::U(0)].into_iter()
@@ -509,7 +508,7 @@ mod replaceable_learning {
             Ok(())
         }
 
-        async fn fit(&self, source: &impl Observations<'k, K>) -> Result<TableAutomaton> {
+        async fn fit(&mut self, source: &impl Observations<'k, K>) -> Result<TableAutomaton> {
             if !self.ready {
                 return Err(Failure::Invariant {
                     operation: "unprepared table fit",

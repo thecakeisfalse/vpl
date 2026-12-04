@@ -5,7 +5,7 @@ use crate::{
     Error, ExplorationCorpus, ExplorationEvent, ExplorationFeedback, ExplorationSession,
     ExplorationStart, Explorer, ModelSnapshot, ProbeKind, SearchStep,
 };
-use kernel::Kernel;
+use model::TreeAutomaton;
 use std::time::{Duration, Instant};
 
 use super::hybrid_producer::{Producer, Proposal, Source};
@@ -47,10 +47,10 @@ enum Phase {
     Ready,
 }
 
-struct HybridSearch<'k, K: Kernel> {
+struct HybridSearch<A: TreeAutomaton> {
     producer: Producer,
     window: Vec<QueueEntry>,
-    committee: Vec<ModelSnapshot<'k, K>>,
+    committee: Vec<ModelSnapshot<A>>,
     width: usize,
     phase: Phase,
     split: bool,
@@ -58,7 +58,7 @@ struct HybridSearch<'k, K: Kernel> {
     stats: HybridStats,
 }
 
-impl<'k, K: Kernel> HybridSearch<'k, K> {
+impl<A: TreeAutomaton> HybridSearch<A> {
     fn new(alphabet: usize, seed: &[usize], config: SearchConfig) -> Self {
         assert!(config.width > 0, "validated search width must be positive");
 
@@ -103,7 +103,7 @@ impl<'k, K: Kernel> HybridSearch<'k, K> {
         self.stats.refutations[index] += withdrawals;
     }
 
-    fn snapshot(&mut self, corpus: &(impl ExplorationCorpus<'k, K> + ?Sized)) {
+    fn snapshot(&mut self, corpus: &(impl ExplorationCorpus<A> + ?Sized)) {
         self.committee.clear();
 
         let count = corpus.slot_count();
@@ -117,7 +117,7 @@ impl<'k, K: Kernel> HybridSearch<'k, K> {
                 let Some(member) = corpus.publication(slot) else {
                     continue;
                 };
-                self.stats.model_rows_scanned += member.model.tables().len();
+                self.stats.model_rows_scanned += member.model.automaton().operations().count();
 
                 self.committee.push(member);
 
@@ -145,7 +145,7 @@ impl<'k, K: Kernel> HybridSearch<'k, K> {
     /// One generation, prediction or dispatch proposal per cooperative step.
     fn step(
         &mut self,
-        corpus: &(impl ExplorationCorpus<'k, K> + ?Sized),
+        corpus: &(impl ExplorationCorpus<A> + ?Sized),
         mut emit: impl FnMut(ExplorationEvent<'_>, &HybridStats),
     ) -> Result<Option<Proposal>, model::Error> {
         match self.phase {
@@ -249,11 +249,11 @@ impl<'k, K: Kernel> HybridSearch<'k, K> {
 #[derive(Default)]
 pub struct HybridExplorer;
 
-impl<'k, K: Kernel + 'k> Explorer<'k, K> for HybridExplorer {
+impl<'k, A: TreeAutomaton + 'k> Explorer<'k, A> for HybridExplorer {
     fn start(
         &mut self,
         input: &ExplorationStart<'_>,
-    ) -> Result<Box<dyn ExplorationSession<'k, K> + 'k>, Error> {
+    ) -> Result<Box<dyn ExplorationSession<'k, A> + 'k>, Error> {
         Ok(Box::new(HybridSession {
             search: HybridSearch::new(
                 input.alphabet_size,
@@ -274,15 +274,15 @@ impl<'k, K: Kernel + 'k> Explorer<'k, K> for HybridExplorer {
     }
 }
 
-struct HybridSession<'k, K: Kernel> {
-    search: HybridSearch<'k, K>,
+struct HybridSession<A: TreeAutomaton> {
+    search: HybridSearch<A>,
     pending: Option<Source>,
 }
 
-impl<'k, K: Kernel> ExplorationSession<'k, K> for HybridSession<'k, K> {
+impl<'k, A: TreeAutomaton + 'k> ExplorationSession<'k, A> for HybridSession<A> {
     fn step(
         &mut self,
-        corpus: &dyn ExplorationCorpus<'k, K>,
+        corpus: &dyn ExplorationCorpus<A>,
         emit: &mut dyn FnMut(ExplorationEvent<'_>),
     ) -> Result<SearchStep, Error> {
         let proposal = self.search.step(corpus, |event, _| emit(event))?;

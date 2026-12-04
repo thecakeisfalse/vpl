@@ -8,7 +8,10 @@ use std::time::{Instant, SystemTime};
 fn structural_candidates_must_fit_the_global_ledger_and_survive_later_probes() {
     let limits = Limits::default();
 
-    let r = Rc::new(RefCell::new(Runtime {
+    let r = Rc::new(RefCell::new(Runtime::<
+        _,
+        model::LinearTreeAutomaton<'_, kernel::ExactKernel>,
+    > {
         kernel: &kernel::ExactKernel,
         arena: Arena::new(limits.nodes, limits.height),
         raw: BTreeMap::new(),

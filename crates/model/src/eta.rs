@@ -36,7 +36,7 @@ impl<'a> Eta<'a> {
         &self,
         automaton: &A,
         word: &[usize],
-    ) -> Result<bool, EncodingError<A::Error>> {
+    ) -> Result<bool, EncodingError<crate::Error>> {
         let output = self.fold(word, |operation, children| {
             automaton.transition(operation, children)
         })?;

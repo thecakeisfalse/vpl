@@ -182,6 +182,7 @@ fn borrowed_kernel_is_used_for_audits_and_later_model_prediction() {
         let mut oracle_calls = 0;
         let result = learner::Learner::new(
             &backend,
+            learner::LinearTreeFactory,
             search,
             learner::Z3Solver::default(),
             learner::EnumeratingExplorer,
@@ -242,6 +243,7 @@ fn count_backend_failure_is_recorded_without_losing_paid_evidence() {
 
     let result = learner::Learner::new(
         &backend,
+        learner::LinearTreeFactory,
         search,
         learner::Z3Solver::default(),
         learner::EnumeratingExplorer,
@@ -317,6 +319,7 @@ fn custom_search_produces_verified_counterexamples_and_stale_sessions_stop() {
 
     let learner = learner::Learner::new(
         &kernel::ExactKernel,
+        learner::LinearTreeFactory,
         RefutingSearch {
             starts: starts.clone(),
         },
@@ -375,6 +378,7 @@ fn proposals_are_validated_deduplicated_and_not_mistaken_for_counterexamples() {
 
     let result = learner::Learner::new(
         &kernel::ExactKernel,
+        learner::LinearTreeFactory,
         search,
         learner::Z3Solver::default(),
         learner::EnumeratingExplorer,
@@ -420,6 +424,7 @@ fn failed_optional_search_does_not_discard_a_working_model() {
 
     let result = learner::Learner::new(
         &kernel::ExactKernel,
+        learner::LinearTreeFactory,
         search,
         learner::Z3Solver::default(),
         learner::EnumeratingExplorer,
@@ -511,12 +516,17 @@ struct ScriptedExplorer {
     rejected: std::rc::Rc<std::cell::Cell<usize>>,
 }
 
-impl<'k> learner::Explorer<'k, kernel::ExactKernel> for ScriptedExplorer {
+impl<'k> learner::Explorer<'k, model::LinearTreeAutomaton<'k, kernel::ExactKernel>>
+    for ScriptedExplorer
+{
     fn start(
         &mut self,
         input: &learner::ExplorationStart<'_>,
     ) -> Result<
-        Box<dyn learner::ExplorationSession<'k, kernel::ExactKernel> + 'k>,
+        Box<
+            dyn learner::ExplorationSession<'k, model::LinearTreeAutomaton<'k, kernel::ExactKernel>>
+                + 'k,
+        >,
         learner::SearchError,
     > {
         assert_eq!(input.initial_positive, Some([].as_slice()));
@@ -539,10 +549,12 @@ struct ScriptedExplorationSession {
     rejected: std::rc::Rc<std::cell::Cell<usize>>,
 }
 
-impl<'k> learner::ExplorationSession<'k, kernel::ExactKernel> for ScriptedExplorationSession {
+impl<'k> learner::ExplorationSession<'k, model::LinearTreeAutomaton<'k, kernel::ExactKernel>>
+    for ScriptedExplorationSession
+{
     fn step(
         &mut self,
-        corpus: &dyn learner::ExplorationCorpus<'k, kernel::ExactKernel>,
+        corpus: &dyn learner::ExplorationCorpus<model::LinearTreeAutomaton<'k, kernel::ExactKernel>>,
         _: &mut dyn FnMut(learner::ExplorationEvent<'_>),
     ) -> Result<learner::SearchStep, learner::SearchError> {
         assert_eq!(corpus.labels().get(&Vec::new()), Some(&true));
@@ -683,12 +695,17 @@ struct ColdExplorer {
 
 struct ColdSession(std::collections::VecDeque<Vec<usize>>);
 
-impl<'k> learner::Explorer<'k, kernel::ExactKernel> for ColdExplorer {
+impl<'k> learner::Explorer<'k, model::LinearTreeAutomaton<'k, kernel::ExactKernel>>
+    for ColdExplorer
+{
     fn start(
         &mut self,
         input: &learner::ExplorationStart<'_>,
     ) -> Result<
-        Box<dyn learner::ExplorationSession<'k, kernel::ExactKernel> + 'k>,
+        Box<
+            dyn learner::ExplorationSession<'k, model::LinearTreeAutomaton<'k, kernel::ExactKernel>>
+                + 'k,
+        >,
         learner::SearchError,
     > {
         assert!(input.initial_positive.is_none());
@@ -701,10 +718,12 @@ impl<'k> learner::Explorer<'k, kernel::ExactKernel> for ColdExplorer {
     }
 }
 
-impl<'k> learner::ExplorationSession<'k, kernel::ExactKernel> for ColdSession {
+impl<'k> learner::ExplorationSession<'k, model::LinearTreeAutomaton<'k, kernel::ExactKernel>>
+    for ColdSession
+{
     fn step(
         &mut self,
-        _: &dyn learner::ExplorationCorpus<'k, kernel::ExactKernel>,
+        _: &dyn learner::ExplorationCorpus<model::LinearTreeAutomaton<'k, kernel::ExactKernel>>,
         _: &mut dyn FnMut(learner::ExplorationEvent<'_>),
     ) -> Result<learner::SearchStep, learner::SearchError> {
         Ok(match self.0.pop_front() {
@@ -723,6 +742,7 @@ fn cold_learner(
 ) -> learner::Learner<'static, kernel::ExactKernel, inference::LinearTreeFactory> {
     learner::Learner::new(
         &kernel::ExactKernel,
+        learner::LinearTreeFactory,
         learner::DirectedSearch,
         learner::Z3Solver::default(),
         ColdExplorer { words, starts },
@@ -855,6 +875,7 @@ fn a_bootstrap_factory_failure_preserves_its_concrete_cause_without_querying() {
     let mut calls = 0;
     let result = learner::Learner::new(
         &kernel::ExactKernel,
+        learner::LinearTreeFactory,
         learner::DirectedSearch,
         learner::Z3Solver::default(),
         learner::HybridExplorer,

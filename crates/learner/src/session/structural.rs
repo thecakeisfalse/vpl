@@ -3,6 +3,7 @@ use crate::run_error::{RunError, StopReason};
 use crate::{config::Limits, session::bootstrap::SeedReport, session::charge};
 use inference::hypothesis::Hyp;
 use kernel::Kernel;
+use model::TreeAutomaton;
 use search::advance_word;
 use std::{
     cell::RefCell,
@@ -30,9 +31,9 @@ const GRAMMAR_WAVE_MQ_CAP: usize = 12_000;
 const WORKING_WORD_LIMIT: usize = 2048;
 const TERMINAL_RESERVE_DIVISOR: u32 = 16;
 
-struct View<'o, 'k, K: Kernel> {
+struct View<'o, 'k, K: Kernel, A: TreeAutomaton + 'k> {
     kernel: &'k K,
-    parent: crate::session::Shared<'o, 'k, K>,
+    parent: crate::session::Shared<'o, 'k, K, A>,
     limits: Limits,
     mq: usize,
     expires: Duration,
@@ -41,9 +42,9 @@ struct View<'o, 'k, K: Kernel> {
     checkpoint: Option<Hyp<'k, K>>,
 }
 
-type Shared<'o, 'k, K> = Rc<RefCell<View<'o, 'k, K>>>;
+type Shared<'o, 'k, K, A> = Rc<RefCell<View<'o, 'k, K, A>>>;
 
-impl<'o, 'k, K: Kernel> View<'o, 'k, K> {
+impl<'o, 'k, K: Kernel, A: TreeAutomaton + 'k> View<'o, 'k, K, A> {
     fn check(&self) -> Result<()> {
         let r = self.parent.borrow();
         r.check()?;
@@ -68,7 +69,10 @@ impl<'o, 'k, K: Kernel> View<'o, 'k, K> {
     }
 }
 
-fn ask<'k, K: Kernel>(rt: &Shared<'_, 'k, K>, word: &[usize]) -> Result<bool> {
+fn ask<'k, K: Kernel, A: TreeAutomaton + 'k>(
+    rt: &Shared<'_, 'k, K, A>,
+    word: &[usize],
+) -> Result<bool> {
     let mut view = rt.borrow_mut();
 
     view.check()?;
@@ -105,7 +109,10 @@ fn ask<'k, K: Kernel>(rt: &Shared<'_, 'k, K>, word: &[usize]) -> Result<bool> {
     observation.finish()
 }
 
-fn checkpoint<'k, K: Kernel>(rt: &Shared<'_, 'k, K>, h: &Hyp<'k, K>) -> Result<bool> {
+fn checkpoint<'k, K: Kernel, A: TreeAutomaton + 'k>(
+    rt: &Shared<'_, 'k, K, A>,
+    h: &Hyp<'k, K>,
+) -> Result<bool> {
     let mut view = rt.borrow_mut();
 
     view.check()?;
@@ -122,15 +129,17 @@ fn checkpoint<'k, K: Kernel>(rt: &Shared<'_, 'k, K>, h: &Hyp<'k, K>) -> Result<b
     Ok(valid)
 }
 
-fn observation_snapshot<'k, K: Kernel>(rt: &Shared<'_, 'k, K>) -> Vec<(Vec<usize>, bool)> {
+fn observation_snapshot<'k, K: Kernel, A: TreeAutomaton + 'k>(
+    rt: &Shared<'_, 'k, K, A>,
+) -> Vec<(Vec<usize>, bool)> {
     let rt = rt.borrow();
     let mut labels: Vec<_> = rt.raw.iter().map(|(w, &v)| (w.clone(), v)).collect();
     labels.sort_by(|(a, _), (b, _)| a.len().cmp(&b.len()).then_with(|| a.cmp(b)));
     labels
 }
 
-fn challenge<'k, K: Kernel>(
-    rt: &Shared<'_, 'k, K>,
+fn challenge<'k, K: Kernel, A: TreeAutomaton + 'k>(
+    rt: &Shared<'_, 'k, K, A>,
     h: &Hyp<'k, K>,
     seeds: &[Vec<usize>],
     pool: &[Vec<usize>],
@@ -212,8 +221,8 @@ fn challenge<'k, K: Kernel>(
     Ok(None)
 }
 
-fn bootstrap_candidate<'k, K: Kernel>(
-    rt: &Shared<'_, 'k, K>,
+fn bootstrap_candidate<'k, K: Kernel, A: TreeAutomaton + 'k>(
+    rt: &Shared<'_, 'k, K, A>,
     alphabet: usize,
     seeds: &[Vec<usize>],
     report: &mut SeedReport,
@@ -335,8 +344,8 @@ fn bootstrap_candidate<'k, K: Kernel>(
     Ok(accepted)
 }
 
-fn ledger_disagreements<'k, K: Kernel>(
-    rt: &Shared<'_, 'k, K>,
+fn ledger_disagreements<'k, K: Kernel, A: TreeAutomaton + 'k>(
+    rt: &Shared<'_, 'k, K, A>,
     h: &Hyp<'k, K>,
     limit: usize,
 ) -> Result<Vec<(Vec<usize>, bool)>> {
@@ -361,8 +370,8 @@ fn ledger_disagreements<'k, K: Kernel>(
     Ok(counterexamples)
 }
 
-fn refit_factor<'k, K: Kernel>(
-    rt: &Shared<'_, 'k, K>,
+fn refit_factor<'k, K: Kernel, A: TreeAutomaton + 'k>(
+    rt: &Shared<'_, 'k, K, A>,
     previous: &Hyp<'k, K>,
     seeds: &[Vec<usize>],
     base_labels: &[(Vec<usize>, bool)],
@@ -476,8 +485,8 @@ fn select_frontier(seeds: &[Vec<usize>], corrections: &[(Vec<usize>, bool)]) -> 
     selected
 }
 
-fn discovery_anchors<'k, K: Kernel>(
-    rt: &Shared<'_, 'k, K>,
+fn discovery_anchors<'k, K: Kernel, A: TreeAutomaton + 'k>(
+    rt: &Shared<'_, 'k, K, A>,
     existing: &[Vec<usize>],
 ) -> Vec<Vec<usize>> {
     let r = rt.borrow();
@@ -507,7 +516,10 @@ fn discovery_anchors<'k, K: Kernel>(
     anchors
 }
 
-fn find_anchors<'k, K: Kernel>(rt: &Shared<'_, 'k, K>, alphabet: usize) -> Result<Vec<Vec<usize>>> {
+fn find_anchors<'k, K: Kernel, A: TreeAutomaton + 'k>(
+    rt: &Shared<'_, 'k, K, A>,
+    alphabet: usize,
+) -> Result<Vec<Vec<usize>>> {
     let limits = rt.borrow().limits.clone();
     let mut word = Vec::new();
 
@@ -581,8 +593,8 @@ fn find_anchors<'k, K: Kernel>(rt: &Shared<'_, 'k, K>, alphabet: usize) -> Resul
     Ok(anchors)
 }
 
-fn search_structure<'k, K: Kernel>(
-    rt: &Shared<'_, 'k, K>,
+fn search_structure<'k, K: Kernel, A: TreeAutomaton + 'k>(
+    rt: &Shared<'_, 'k, K, A>,
     alphabet: usize,
     supplied: &[Vec<usize>],
     report: &mut SeedReport,
@@ -791,8 +803,8 @@ fn search_structure<'k, K: Kernel>(
     Ok(current)
 }
 
-pub(crate) fn recover<'k, K: Kernel>(
-    global: &crate::session::Shared<'_, 'k, K>,
+pub(crate) fn recover<'k, K: Kernel, A: TreeAutomaton + 'k>(
+    global: &crate::session::Shared<'_, 'k, K, A>,
     alphabet: usize,
     seeds: &[Vec<usize>],
 ) -> Result<(Option<Hyp<'k, K>>, String)> {

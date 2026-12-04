@@ -4,7 +4,7 @@ use crate::{
     Error, LinearTreeAutomaton, LinearTreeData, ModelOperation, ModelOperation as Op, Result,
     signature,
 };
-use kernel::{Kernel, MAX_ALPHABET_SIZE, Role, Word};
+use kernel::{Kernel, Role, Word};
 use std::collections::BTreeMap;
 
 /// Coefficient data proposed for construction; this value has no validity claim.
@@ -72,24 +72,10 @@ impl<'k, K: Kernel> VpaHypothesis<LinearTreeAutomaton<'k, K>> {
 
     /// Construct the empty language using the supplied mathematical implementation.
     pub fn rejecting(kernel: &'k K, alphabet_size: usize) -> Result<Self> {
-        if alphabet_size > MAX_ALPHABET_SIZE {
-            return Err(Error::InvalidModel {
-                reason: "alphabet size exceeds 64",
-            });
-        }
-
+        let automaton = LinearTreeAutomaton::constant(kernel, alphabet_size, false)?;
         let roles = vec![Role::Internal; alphabet_size];
-        let data = ModelData {
-            tables: signature(&roles)
-                .into_iter()
-                .map(|op| (op, if op.arity() == 0 { vec![0] } else { vec![] }))
-                .collect(),
-            roles,
-            dimensions: vec![0; 2 * (alphabet_size + 1)],
-            final_vector: 0,
-        };
 
-        Self::new(kernel, data)
+        Ok(Self { roles, automaton })
     }
 
     /// Total GF(2) rank, distinct from an explicit VPA state count.
@@ -127,7 +113,7 @@ impl<'k, K: Kernel> VpaHypothesis<LinearTreeAutomaton<'k, K>> {
     }
 }
 
-impl<A: crate::TreeAutomaton<Error = Error>> VpaHypothesis<A> {
+impl<A: crate::TreeAutomaton> VpaHypothesis<A> {
     /// Attach an automaton to the ordered visibility map used to interpret words.
     /// The complete constructor alphabet must match the visibility map.
     ///
@@ -182,7 +168,7 @@ impl<A: crate::TreeAutomaton<Error = Error>> VpaHypothesis<A> {
     }
 }
 
-impl<A: serde::Serialize> VpaHypothesis<A> {
+impl<K: Kernel> VpaHypothesis<LinearTreeAutomaton<'_, K>> {
     /// Serialize the model data as JSON.
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).expect("model fields are serializable")

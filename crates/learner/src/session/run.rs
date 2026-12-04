@@ -25,10 +25,11 @@ use crate::session::{CONDITIONAL_BRANCH, GENERAL_BRANCH, Runtime, Shared, charge
 use crate::solver::Metrics;
 use ::kernel::{CountSpace, RoleScan, RoleStep};
 use inference::RoleSolver;
-use inference::hypothesis::Hyp;
+use inference::hypothesis::TreeHypothesis;
 use inference::rank_certificates::{Database, Transfer, TransferredBasis};
 use inference::tree::{Arena, Id, Op};
-use inference::{Basis, LinearTreeLearning, RankCertificate, TermDomain};
+use inference::{Basis, RankCertificate, TermDomain, VpaTreeLearning};
+use model::TreeAutomaton;
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},
@@ -48,9 +49,9 @@ fn count_error(error: ::kernel::Error) -> RunError {
     }
 }
 
-pub struct Outcome<'k, K: Kernel> {
+pub struct Outcome<A: TreeAutomaton> {
     pub acq: Option<AdaptiveSource>,
-    pub hyp: Option<Hyp<'k, K>>,
+    pub hyp: Option<TreeHypothesis<A>>,
     pub level: usize,
     pub stop: Termination,
     pub stats: Stats,
@@ -113,8 +114,8 @@ fn branch_domain(branch: usize, policy: ConditionalPolicy) -> TermDomain {
     }
 }
 
-fn eligible_roles<'k, K: Kernel>(
-    rt: &Runtime<'_, 'k, K>,
+fn eligible_roles<'k, K: Kernel, A: TreeAutomaton + 'k>(
+    rt: &Runtime<'_, 'k, K, A>,
     bank: &inference::rank_certificates::Database<'k, K>,
     roles: &[Role],
     branch: usize,
@@ -129,8 +130,8 @@ fn eligible_roles<'k, K: Kernel>(
     positives_allow && !bank.excludes(roles, ceiling, branch_domain(branch, rt.limits.conditional))
 }
 
-fn initialize_basis<'k, K: Kernel>(
-    runtime: &mut Runtime<'_, 'k, K>,
+fn initialize_basis<'k, K: Kernel, A: TreeAutomaton + 'k>(
+    runtime: &mut Runtime<'_, 'k, K, A>,
     bank: &Database<'k, K>,
     roles: &[Role],
     domain: TermDomain,
@@ -163,8 +164,8 @@ fn initialize_basis<'k, K: Kernel>(
     answer.map_err(RunError::from)
 }
 
-fn retained_slot<'k, K: Kernel>(
-    rt: &Runtime<'_, 'k, K>,
+fn retained_slot<'k, K: Kernel, A: TreeAutomaton + 'k>(
+    rt: &Runtime<'_, 'k, K, A>,
     branch: usize,
     b: &Branch,
     bank: &inference::rank_certificates::Database<'k, K>,
@@ -182,15 +183,15 @@ fn retained_slot<'k, K: Kernel>(
         .map(|(id, _)| id)
 }
 
-pub struct SeededOutcome<'k, K: Kernel> {
-    pub outcome: Outcome<'k, K>,
+pub struct SeededOutcome<A: TreeAutomaton> {
+    pub outcome: Outcome<A>,
     pub seeds: SeedReport,
 }
 
 impl Branch {
-    fn stop_counts<'k, K: Kernel>(
+    fn stop_counts<'k, K: Kernel, A: TreeAutomaton + 'k>(
         &mut self,
-        rt: &Shared<'_, 'k, K>,
+        rt: &Shared<'_, 'k, K, A>,
         workers: &mut Workers<'_>,
         space: &mut Option<Box<dyn CountSpace>>,
         failure: RunError,
@@ -234,21 +235,33 @@ pub(crate) struct RunInput<'a> {
     pub seeds: &'a [Vec<usize>],
 }
 
-pub(crate) struct RunPorts<'s, 'k, K: Kernel, F> {
+pub(crate) struct RunPorts<
+    's,
+    'k,
+    K: Kernel,
+    A: TreeAutomaton + 'k,
+    F: VpaTreeLearning<'k, K, Automaton = A>,
+> {
     pub kernel: &'k K,
     pub tree_learning: &'s F,
     pub role_solver: &'s mut dyn RoleSolver,
     pub strategy: Box<dyn crate::CounterexampleSearch>,
-    pub explorer: Option<Box<dyn crate::Explorer<'k, K> + 'k>>,
-    pub bootstrap: Box<dyn crate::Explorer<'k, K> + 'k>,
+    pub explorer: Option<Box<dyn crate::Explorer<'k, F::Automaton> + 'k>>,
+    pub bootstrap: Box<dyn crate::Explorer<'k, F::Automaton> + 'k>,
 }
 
-fn run_recovery<'o, 'k: 'o, K: Kernel, F: LinearTreeLearning<'k, K>>(
+fn run_recovery<
+    'o,
+    'k: 'o,
+    K: Kernel,
+    A: TreeAutomaton + 'k,
+    F: VpaTreeLearning<'k, K, Automaton = A>,
+>(
     input: RunInput<'_>,
     oracle: impl FnMut(&[usize]) -> bool + 'o,
     report: &mut SeedReport,
-    ports: RunPorts<'_, 'k, K, F>,
-) -> Outcome<'k, K> {
+    ports: RunPorts<'_, 'k, K, A, F>,
+) -> Outcome<A> {
     let RunInput {
         alphabet,
         limits,
@@ -305,7 +318,7 @@ fn run_recovery<'o, 'k: 'o, K: Kernel, F: LinearTreeLearning<'k, K>>(
     let mut stop = None;
     let mut positive = None;
     let mut fatal = false;
-    let mut recovery = Recovery::default();
+    let mut recovery = Recovery::new(tree_learning.recovery_adapter());
     let mut directed = SearchController::new(strategy);
     let mut admission = Admission::default();
     let mut repaired = None;
@@ -346,54 +359,53 @@ fn run_recovery<'o, 'k: 'o, K: Kernel, F: LinearTreeLearning<'k, K>>(
         if rt.borrow().limits.rank < 2 {
             stop = Some(InferenceLimit::RankLimit.into());
         } else {
-            let h = Hyp::new(
-                rt.borrow().kernel,
-                model::ModelData {
-                    roles: vec![],
-                    dimensions: vec![1, 1],
-                    tables: [(Op::E(0), vec![1]), (Op::U(0), vec![1])]
-                        .into_iter()
-                        .collect(),
-                    final_vector: 1,
-                },
-            )
-            .expect("the fixed empty-alphabet representation is valid");
+            let candidate = tree_learning
+                .constant(rt.borrow().kernel, 0, true)
+                .and_then(|automaton| TreeHypothesis::from_automaton(Vec::new(), automaton, 2));
 
-            let x = rt.borrow_mut().arena.encode(&[], &[]);
+            match candidate {
+                Ok(h) => {
+                    let x = rt.borrow_mut().arena.encode(&[], &[]);
 
-            match x {
-                Ok(x) => {
-                    let context = rt.borrow_mut().arena.add(Op::U(0), &[1]);
+                    match x {
+                        Ok(x) => {
+                            let context = rt.borrow_mut().arena.add(Op::U(0), &[1]);
 
-                    match context {
-                        Ok(e) => {
-                            rt.borrow_mut().slots.push(Slot {
-                                branch: 0,
-                                basis: Basis::from_components(
-                                    vec![],
-                                    TermDomain::General,
-                                    vec![vec![0], vec![x]],
-                                    vec![vec![e], vec![1]],
-                                ),
-                                disabled: false,
-                                published: Some(Published {
-                                    hyp: Rc::new(h),
-                                    revision: 1,
-                                    level: 0,
-                                }),
-                                refutation: None,
-                                revision: 1,
-                                stop: None,
-                            });
+                            match context {
+                                Ok(e) => {
+                                    rt.borrow_mut().slots.push(Slot {
+                                        branch: 0,
+                                        basis: Basis::from_components(
+                                            vec![],
+                                            TermDomain::General,
+                                            vec![vec![0], vec![x]],
+                                            vec![vec![e], vec![1]],
+                                        ),
+                                        disabled: false,
+                                        published: Some(Published {
+                                            hyp: Rc::new(h),
+                                            revision: 1,
+                                            level: 0,
+                                        }),
+                                        refutation: None,
+                                        revision: 1,
+                                        stop: None,
+                                    });
+                                }
+                                Err(e) => stop = Some(e.into()),
+                            }
                         }
                         Err(e) => stop = Some(e.into()),
                     }
-                }
-                Err(e) => stop = Some(e.into()),
-            }
 
-            if stop.is_none() {
-                stop = Some(StopReason::FiniteEmptyAlphabet.into());
+                    if stop.is_none() {
+                        stop = Some(StopReason::FiniteEmptyAlphabet.into());
+                    }
+                }
+                Err(error) => {
+                    fatal = true;
+                    stop = Some(RunError::from(error).into());
+                }
             }
         }
 
@@ -1090,7 +1102,7 @@ fn run_recovery<'o, 'k: 'o, K: Kernel, F: LinearTreeLearning<'k, K>>(
         .iter()
         .filter(|s| !s.disabled)
         .filter_map(|s| s.published.as_ref().map(|p| (p, s.branch)))
-        .min_by_key(|(p, b)| (p.hyp.model.rank(), p.hyp.model.roles().to_vec(), *b));
+        .min_by_key(|(p, b)| (p.hyp.rank(), p.hyp.model.roles().to_vec(), *b));
 
     let (hyp, level) = if fatal {
         (None, 0)
@@ -1099,7 +1111,19 @@ fn run_recovery<'o, 'k: 'o, K: Kernel, F: LinearTreeLearning<'k, K>>(
     } else if let Some((p, _)) = selected {
         (Some(p.hyp.as_ref().clone()), p.level)
     } else if r.zero {
-        (Some(Hyp::zero_with_kernel(alphabet, r.kernel)), 0)
+        let empty = tree_learning
+            .constant(r.kernel, alphabet, false)
+            .and_then(|automaton| {
+                TreeHypothesis::from_automaton(vec![Role::Internal; alphabet], automaton, 0)
+            });
+
+        match empty {
+            Ok(hypothesis) => (Some(hypothesis), 0),
+            Err(error) => {
+                stop = Some(RunError::from(error).into());
+                (None, 0)
+            }
+        }
     } else {
         (None, 0)
     };
@@ -1151,11 +1175,17 @@ fn run_recovery<'o, 'k: 'o, K: Kernel, F: LinearTreeLearning<'k, K>>(
     }
 }
 
-pub(crate) fn learn_recovery_with<'o, 'k: 'o, K: Kernel, F: LinearTreeLearning<'k, K>>(
+pub(crate) fn learn_recovery_with<
+    'o,
+    'k: 'o,
+    K: Kernel,
+    A: TreeAutomaton + 'k,
+    F: VpaTreeLearning<'k, K, Automaton = A>,
+>(
     input: RunInput<'_>,
     oracle: impl FnMut(&[usize]) -> bool + 'o,
-    ports: RunPorts<'_, 'k, K, F>,
-) -> SeededOutcome<'k, K> {
+    ports: RunPorts<'_, 'k, K, A, F>,
+) -> SeededOutcome<A> {
     let mut report = SeedReport {
         supplied_words: input.seeds.len(),
         empty_list_fallback: input.seeds.is_empty(),

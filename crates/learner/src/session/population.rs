@@ -4,9 +4,10 @@ use crate::run_error::Result;
 use crate::run_error::{RunError, StopReason, Termination};
 use crate::session::CONDITIONAL_BRANCH;
 use inference::Limit as InferenceLimit;
-use inference::hypothesis::Hyp;
+use inference::hypothesis::TreeHypothesis;
 use inference::{Basis, RankCertificate};
 use kernel::Kernel;
+use model::TreeAutomaton;
 use std::{
     collections::BTreeMap,
     future::Future,
@@ -16,25 +17,25 @@ use std::{
     task::{Context, Poll},
 };
 
-pub(crate) struct Published<'k, K: Kernel> {
-    pub(crate) hyp: Rc<Hyp<'k, K>>,
+pub(crate) struct Published<A: TreeAutomaton> {
+    pub(crate) hyp: Rc<TreeHypothesis<A>>,
     pub(crate) revision: usize,
     pub(crate) level: usize,
 }
 
-pub(crate) struct Slot<'k, K: Kernel> {
+pub(crate) struct Slot<A: TreeAutomaton> {
     pub(crate) branch: usize,
     pub(crate) basis: Basis,
     pub(crate) disabled: bool,
-    pub(crate) published: Option<Published<'k, K>>,
+    pub(crate) published: Option<Published<A>>,
     pub(crate) refutation: Option<Vec<usize>>,
     pub(crate) revision: usize,
     pub(crate) stop: Option<Termination>,
 }
 
 /// Read access is immutable; every state transition is owned by this module.
-pub(crate) struct Portfolio<'k, K: Kernel> {
-    slots: Vec<Slot<'k, K>>,
+pub(crate) struct Portfolio<A: TreeAutomaton> {
+    slots: Vec<Slot<A>>,
 }
 
 pub(crate) struct AuditEffects {
@@ -50,43 +51,43 @@ pub(crate) struct Refutation {
     pub(crate) predicted: bool,
 }
 
-impl<K: Kernel> Default for Portfolio<'_, K> {
+impl<A: TreeAutomaton> Default for Portfolio<A> {
     fn default() -> Self {
         Self { slots: Vec::new() }
     }
 }
 
-impl<'k, K: Kernel> Index<usize> for Portfolio<'k, K> {
-    type Output = Slot<'k, K>;
+impl<A: TreeAutomaton> Index<usize> for Portfolio<A> {
+    type Output = Slot<A>;
 
-    fn index(&self, id: usize) -> &Slot<'k, K> {
+    fn index(&self, id: usize) -> &Slot<A> {
         &self.slots[id]
     }
 }
 
-impl<'k, K: Kernel> IntoIterator for Portfolio<'k, K> {
-    type Item = Slot<'k, K>;
-    type IntoIter = std::vec::IntoIter<Slot<'k, K>>;
+impl<A: TreeAutomaton> IntoIterator for Portfolio<A> {
+    type Item = Slot<A>;
+    type IntoIter = std::vec::IntoIter<Slot<A>>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.slots.into_iter()
     }
 }
 
-impl<'k, K: Kernel> Portfolio<'k, K> {
+impl<A: TreeAutomaton> Portfolio<A> {
     pub(crate) fn len(&self) -> usize {
         self.slots.len()
     }
 
-    pub(crate) fn get(&self, id: usize) -> Option<&Slot<'k, K>> {
+    pub(crate) fn get(&self, id: usize) -> Option<&Slot<A>> {
         self.slots.get(id)
     }
 
-    pub(crate) fn iter(&self) -> std::slice::Iter<'_, Slot<'k, K>> {
+    pub(crate) fn iter(&self) -> std::slice::Iter<'_, Slot<A>> {
         self.slots.iter()
     }
 
-    pub(crate) fn push(&mut self, slot: Slot<'k, K>) -> usize {
+    pub(crate) fn push(&mut self, slot: Slot<A>) -> usize {
         let id = self.slots.len();
 
         self.slots.push(slot);
@@ -102,7 +103,7 @@ impl<'k, K: Kernel> Portfolio<'k, K> {
     }
 
     /// Caller has completed the full paid-journal audit without yielding.
-    pub(crate) fn publish(&mut self, id: usize, hypothesis: Hyp<'k, K>) -> Result<usize> {
+    pub(crate) fn publish(&mut self, id: usize, hypothesis: TreeHypothesis<A>) -> Result<usize> {
         let slot = &mut self.slots[id];
 
         if slot.disabled {
@@ -213,9 +214,9 @@ pub(crate) struct Workers<'a> {
 }
 
 impl<'a> Workers<'a> {
-    pub(crate) fn start<'k, K: Kernel>(
+    pub(crate) fn start<A: TreeAutomaton>(
         &mut self,
-        portfolio: &mut Portfolio<'k, K>,
+        portfolio: &mut Portfolio<A>,
         id: usize,
         task: Task<'a>,
     ) -> Result<()> {
@@ -238,9 +239,9 @@ impl<'a> Workers<'a> {
         self.tasks.len()
     }
 
-    pub(crate) fn live_in<'k, K: Kernel>(
+    pub(crate) fn live_in<A: TreeAutomaton>(
         &self,
-        portfolio: &Portfolio<'k, K>,
+        portfolio: &Portfolio<A>,
         branch: usize,
     ) -> usize {
         self.tasks
@@ -253,7 +254,7 @@ impl<'a> Workers<'a> {
         self.tasks.keys().copied().collect()
     }
 
-    pub(crate) fn refitting<'k, K: Kernel>(&self, portfolio: &Portfolio<'k, K>) -> Vec<usize> {
+    pub(crate) fn refitting<A: TreeAutomaton>(&self, portfolio: &Portfolio<A>) -> Vec<usize> {
         self.tasks
             .keys()
             .copied()
@@ -265,7 +266,7 @@ impl<'a> Workers<'a> {
             .collect()
     }
 
-    pub(crate) fn cancel_disabled<'k, K: Kernel>(&mut self, portfolio: &Portfolio<'k, K>) {
+    pub(crate) fn cancel_disabled<A: TreeAutomaton>(&mut self, portfolio: &Portfolio<A>) {
         self.tasks.retain(|&id, _| !portfolio[id].disabled);
     }
 
@@ -285,9 +286,9 @@ impl<'a> Workers<'a> {
     }
 
     /// A local resource stop can preserve a previously audited publication.
-    pub(crate) fn stop<'k, K: Kernel>(
+    pub(crate) fn stop<A: TreeAutomaton>(
         &mut self,
-        portfolio: &mut Portfolio<'k, K>,
+        portfolio: &mut Portfolio<A>,
         id: usize,
         reason: Termination,
     ) {
@@ -295,18 +296,18 @@ impl<'a> Workers<'a> {
         portfolio.slots[id].stop = Some(reason);
     }
 
-    pub(crate) fn exclude<'k, K: Kernel>(
+    pub(crate) fn exclude<A: TreeAutomaton>(
         &mut self,
-        portfolio: &mut Portfolio<'k, K>,
+        portfolio: &mut Portfolio<A>,
         id: usize,
     ) -> bool {
         self.stop(portfolio, id, StopReason::RankClause.into());
         portfolio.withdraw(id)
     }
 
-    pub(crate) fn disable_branch<'k, K: Kernel>(
+    pub(crate) fn disable_branch<A: TreeAutomaton>(
         &mut self,
-        portfolio: &mut Portfolio<'k, K>,
+        portfolio: &mut Portfolio<A>,
         branch: usize,
         reason: &RunError,
     ) -> usize {

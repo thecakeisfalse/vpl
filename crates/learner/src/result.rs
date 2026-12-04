@@ -2,8 +2,8 @@
 
 use crate::run_error::RunError;
 use crate::{Error, LearningStats, RankCertificate, SeedReport, SolverMetrics, session::run};
-use kernel::{Kernel, Role};
-use model::{Model, ModelOperation};
+use kernel::Role;
+use model::{ModelOperation, TreeAutomaton, VpaHypothesis};
 use std::{collections::BTreeMap, rc::Rc, time::Instant};
 
 /// A practical bounded outcome, with complete work telemetry.
@@ -14,16 +14,16 @@ use std::{collections::BTreeMap, rc::Rc, time::Instant};
 /// A model validation error yields no model and preserves the learning outcome;
 /// this is a NoModel result, never an equivalence conclusion.
 #[must_use = "inspect the stop reason, model validation error, transcript"]
-pub struct LearningResult<'k, K: Kernel> {
-    model: Option<Rc<Model<'k, K>>>,
+pub struct LearningResult<A: TreeAutomaton> {
+    model: Option<Rc<VpaHypothesis<A>>>,
     model_validation_error: Option<Error>,
     validation_us: u128,
-    outcome: run::Outcome<'k, K>,
+    outcome: run::Outcome<A>,
     seeds: SeedReport,
 }
 
-impl<'k, K: Kernel> LearningResult<'k, K> {
-    pub(crate) fn from_run(alphabet_size: usize, mut seeded: run::SeededOutcome<'k, K>) -> Self {
+impl<A: TreeAutomaton> LearningResult<A> {
+    pub(crate) fn from_run(alphabet_size: usize, mut seeded: run::SeededOutcome<A>) -> Self {
         let validation_started = Instant::now();
 
         let validated = (|| {
@@ -72,7 +72,7 @@ impl<'k, K: Kernel> LearningResult<'k, K> {
     }
 
     /// A model checked against every paid transcript entry, if one survived.
-    pub fn model(&self) -> Option<&Model<'k, K>> {
+    pub fn model(&self) -> Option<&VpaHypothesis<A>> {
         self.model.as_deref()
     }
 

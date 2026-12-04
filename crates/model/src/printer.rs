@@ -1,18 +1,18 @@
 //! Replaceable presentation of a learned model and its original alphabet.
 
-use crate::{ExportLimits, Model, Vpa};
+use crate::{ExportLimits, LinearTreeAutomaton, Model, TreeAutomaton, Vpa, VpaHypothesis};
 use kernel::{Alphabet, Kernel};
 
-/// A custom printer may use either the linear model or its concrete VPA export.
+/// A custom printer receives the selected tree representation and its word interpretation.
 /// The alphabet must have the original symbol order. Printing receives no oracle.
-pub trait ModelPrinter<S, K: Kernel> {
+pub trait ModelPrinter<S, A: TreeAutomaton> {
     /// Printer-specific error; infallible and application-level printers are allowed.
     type Error;
 
     /// Render a complete representation without mutating the learned model.
     fn print(
         &self,
-        model: &Model<'_, K>,
+        model: &VpaHypothesis<A>,
         alphabet: &Alphabet<S>,
     ) -> std::result::Result<String, Self::Error>;
 }
@@ -24,10 +24,10 @@ pub struct DotPrinter {
     pub limits: ExportLimits,
 }
 
-impl<S: std::fmt::Debug, K: Kernel> ModelPrinter<S, K> for DotPrinter {
+impl<'k, S: std::fmt::Debug, K: Kernel> ModelPrinter<S, LinearTreeAutomaton<'k, K>> for DotPrinter {
     type Error = crate::Error;
 
-    fn print(&self, model: &Model<'_, K>, alphabet: &Alphabet<S>) -> crate::Result<String> {
+    fn print(&self, model: &Model<'k, K>, alphabet: &Alphabet<S>) -> crate::Result<String> {
         if model.alphabet_size() != alphabet.len() {
             return Err(kernel::Error::AlphabetMismatch {
                 expected: model.alphabet_size(),

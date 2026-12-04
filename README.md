@@ -124,13 +124,20 @@ session. `result` проверяет модель по всему оплачен
 матрицу вместе; fitting использует готовую обратную матрицу. Уточнение инвалидирует
 подготовку, а восстановление checkpoint повторяет её.
 
-Штатный VPA-координатор использует профиль `LinearTreeLearning`: линейный результат,
-checkpoint `Basis` и проверяемые `RankCertificate`. Метод `with_tree_learner(factory)`
-позволяет заменить fitting и refinement внутри этого математического контракта;
-по умолчанию выбран `LinearTreeFactory`. Общий древесный контракт допускает иные
-представления: их можно использовать с `propose`, `Eta` и `VpaHypothesis<A>`.
-Подключение другого вида сертификатов или размерного бюджета к VPA-координатору
-требует соответствующего адаптера профиля.
+Штатный VPA-координатор использует профиль `VpaTreeLearning`: checkpoint `Basis`
+и проверяемые `RankCertificate`, но произвольное представление древесного автомата.
+Фабрика во втором аргументе `Learner::new(kernel, factory, search, solver, bootstrap)`
+определяет тип `Automaton` во всём запуске, включая поиск и `LearningResult<A>`.
+По умолчанию выбран `LinearTreeFactory`. Метод `with_tree_learner(factory)` заменяет
+fitting и refinement с сохранением уже выбранного представления и настроенного поиска.
+
+Дополнительное линейное восстановление подключается через явный `recovery_adapter`;
+для другой реализации оно отключено, пока фабрика не предоставит преобразование.
+Тест полного VPA-запуска возвращает табличный автомат со структурными состояниями;
+результат продолжает работать после уничтожения kernel. Независимый табличный learner
+отдельно проверяет общий цикл `propose`. Другие виды checkpoint, сертификатов и
+размерного бюджета доступны в общем `TreeLearner`, но требуют адаптации
+VPA-координатора.
 
 База rank-сертификатов в inference атомарно проверяет размеры, разбиение на
 компоненты, обратимость каждого блока и соответствие оплаченным меткам.
@@ -184,6 +191,7 @@ let config = LearningConfig {
 let kernel = ExactKernel;
 let learner = Learner::new(
     &kernel,
+    learner::LinearTreeFactory,
     DirectedSearch,
     Z3Solver::default(),
     learner::EnumeratingExplorer,
@@ -244,11 +252,13 @@ Seeds — необязательные предложения положител
 
 ## Заменяемые реализации
 
-`Learner::new(kernel, search, solver, bootstrap)` получает четыре зависимости:
+`Learner::new(kernel, learner::LinearTreeFactory, search, solver, bootstrap)` получает пять зависимостей:
 
 - `kernel::Kernel` — вычисления над ролями `Role::Internal/Call/Return` и коэффициентами
   GF(2), упакованными в `u64`. `CountSpace` хранит ограничения, `RoleScan` —
   независимое состояние их обхода. `ExactKernel` предоставляет обычную реализацию.
+- `learner::VpaTreeLearning` — фабрика fitting/refinement и представления результата.
+  `LinearTreeFactory` выбирает штатный GF(2)-автомат.
 - `learner::CounterexampleSearch` — создаёт `SearchSession` для текущей ревизии
   модели. Session предлагает слова; Learner проверяет алфавит и длину, исключает
   повторные MQ, вызывает настоящий `In` и сам устанавливает расхождение.
@@ -298,8 +308,9 @@ let learner = Learner::default().with_explorer(HybridExplorer);
 Модели неизменяемы и разделяются через `Rc`, поэтому snapshot не копирует
 таблицы коэффициентов. Байтового бюджета у hybrid и у его генератора нет.
 
-`Learner<'k, K>` и `Model<'k, K>` заимствуют один kernel как `&'k K`.
-Kernel принадлежит caller и должен пережить возвращённую модель. Он не копируется:
+`Learner<'k, K, F>` заимствует один kernel как `&'k K`. Стандартный
+`Model<'k, K>` сохраняет этот borrow, поэтому kernel должен пережить такую модель.
+Другие представления могут владеть всеми своими данными. Kernel не копируется:
 `SharedKernel` и `Rc<dyn Kernel>` удалены; `K: Clone` не требуется. Вызовы его
 математических операций используют статическую диспетчеризацию. Возвращённая
 модель не заимствует oracle. Стандартные convenience functions используют
@@ -315,7 +326,7 @@ Kernel принадлежит caller и должен пережить возвр
 за ограниченное время: принудительного прерывания пользовательского кода нет.
 
 По умолчанию timeout одного вызова Z3 — 1 секунда. Его можно изменить через
-`Learner::new(kernel, search, Z3Solver::new(timeout), EnumeratingExplorer)`.
+`Learner::new(kernel, learner::LinearTreeFactory, search, Z3Solver::new(timeout), EnumeratingExplorer)`.
 Это внутренний cooperative timeout Z3: жёсткого process watchdog больше нет.
 Общий wall-бюджет проверяется между этапами. `solver_metrics().calls` считает
 вызовы adapter, включая Unknown и ошибки; `micros` включает построение задачи
@@ -379,29 +390,34 @@ Learner использует тот же вычислитель для канд�
 Отсутствующие переходы отвергают слово. Допуск определяется конечным состоянием
 после чтения всего слова; оставшийся стек сам по себе не запрещает допуск.
 
-`DotPrinter` реализует `ModelPrinter<S, K>`. Собственный printer получает неизменяемую
-модель и исходные символы алфавита, возвращая строку со своим типом ошибки:
+`DotPrinter` реализует `ModelPrinter<S, LinearTreeAutomaton<'k, K>>`.
+Собственный printer получает неизменяемую модель и исходные символы алфавита,
+возвращая строку со своим типом ошибки:
 
 ```rust,no_run
-use model::{Model, ModelPrinter};
-use kernel::{Alphabet, Kernel};
+use model::{ModelPrinter, TreeAutomaton, VpaHypothesis};
+use kernel::Alphabet;
 use std::convert::Infallible;
 
 struct Summary;
 
-impl<K: Kernel> ModelPrinter<char, K> for Summary {
+impl<A: TreeAutomaton> ModelPrinter<char, A> for Summary {
     type Error = Infallible;
 
     fn print(
         &self,
-        model: &Model<'_, K>,
+        model: &VpaHypothesis<A>,
         alphabet: &Alphabet<char>,
     ) -> Result<String, Self::Error> {
-        Ok(format!("rank={}, symbols={:?}", model.rank(), alphabet.symbols()))
+        Ok(format!(
+            "constructors={}, symbols={:?}",
+            model.automaton().operations().count(),
+            alphabet.symbols(),
+        ))
     }
 }
 
-# fn example<K: Kernel>(model: &Model<'_, K>, alphabet: &Alphabet<char>) -> Result<(), Infallible> {
+# fn example<A: TreeAutomaton>(model: &VpaHypothesis<A>, alphabet: &Alphabet<char>) -> Result<(), Infallible> {
 let text = Summary.print(model, alphabet)?;
 
 println!("{text}");
@@ -409,8 +425,9 @@ println!("{text}");
 # }
 ```
 
-Для собственного формата доступны `roles()`, `dimensions()`, `tables()` и
-`final_vector()`, либо `Vpa::from_model(model, ExportLimits)` с обычными состояниями и переходами.
+Для собственного формата доступны `roles()` и `automaton()`. Линейное представление
+также предоставляет `dimensions()`, `tables()`, `final_vector()`.
+`Vpa::from_model(model, ExportLimits)` разворачивает его в обычные состояния и переходы.
 Сериализация линейного представления остаётся доступна через `to_json()`.
 Готовый VPA передаётся в `DotPrinter::print_vpa(&automaton, &alphabet)`;
 Модель не зависит от renderer или конвертера. Экспорт принадлежит

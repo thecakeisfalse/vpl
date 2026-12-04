@@ -1,5 +1,6 @@
 use super::*;
 use crate::session::Shared;
+use inference::hypothesis::Hyp;
 use kernel::Role;
 use std::time::Duration;
 
@@ -115,7 +116,12 @@ mod rank_recovery_tests {
     fn periodic_runtime(
         period: usize,
         revision: usize,
-    ) -> Shared<'static, 'static, kernel::ExactKernel> {
+    ) -> Shared<
+        'static,
+        'static,
+        kernel::ExactKernel,
+        model::LinearTreeAutomaton<'static, kernel::ExactKernel>,
+    > {
         let limits = Limits {
             rank: 63,
             mq: 10_000,

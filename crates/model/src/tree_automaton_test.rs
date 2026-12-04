@@ -13,7 +13,6 @@ struct Tabular;
 
 impl TreeAutomaton for Tabular {
     type State = Parity;
-    type Error = Error;
 
     fn operations(&self) -> impl Iterator<Item = Op> {
         [Op::E(0), Op::I(0, 0), Op::U(0)].into_iter()
@@ -34,7 +33,7 @@ impl TreeAutomaton for Tabular {
     }
 }
 
-fn accepts_length<A: TreeAutomaton>(automaton: &A, length: usize) -> Result<bool, A::Error> {
+fn accepts_length<A: TreeAutomaton>(automaton: &A, length: usize) -> crate::Result<bool> {
     let mut state = automaton.transition(Op::E(0), &[])?;
 
     for _ in 0..length {

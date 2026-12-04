@@ -1,20 +1,19 @@
 //! Replaceable run-level word exploration, independent of any search algorithm.
 
 use crate::{Error, Publication, SearchStep};
-use kernel::Kernel;
-use model::Model;
+use model::{TreeAutomaton, VpaHypothesis};
 use std::{collections::BTreeMap, rc::Rc, time::Duration};
 
 /// An immutable, audited model publication.
-pub struct ModelSnapshot<'k, K: Kernel> {
+pub struct ModelSnapshot<A: TreeAutomaton> {
     /// Identity of the retained revision.
     pub publication: Publication,
     /// The checked model; replacing a live publication does not change it.
-    pub model: Rc<Model<'k, K>>,
+    pub model: Rc<VpaHypothesis<A>>,
 }
 
 /// Paid evidence and current model publications, with no membership callable.
-pub trait ExplorationCorpus<'k, K: Kernel> {
+pub trait ExplorationCorpus<A: TreeAutomaton> {
     /// All actual labels, including negatives and other proposal sources.
     fn labels(&self) -> &BTreeMap<Vec<usize>, bool>;
     /// Chronological actual positives, paired with their global query count.
@@ -22,7 +21,7 @@ pub trait ExplorationCorpus<'k, K: Kernel> {
     /// Number of model slots; unpublished or disabled slots may return None.
     fn slot_count(&self) -> usize;
     /// Capture one current audited publication.
-    fn publication(&self, slot: usize) -> Option<ModelSnapshot<'k, K>>;
+    fn publication(&self, slot: usize) -> Option<ModelSnapshot<A>>;
 }
 
 /// Resource context for cold bootstrap or exploration after a verified positive word.
@@ -86,11 +85,11 @@ pub enum ExplorationFeedback<'a> {
 }
 
 /// One independent exploration run. Every method must return after bounded work.
-pub trait ExplorationSession<'k, K: Kernel> {
+pub trait ExplorationSession<'k, A: TreeAutomaton> {
     /// Propose a word or yield; exhaustion never establishes equivalence.
     fn step(
         &mut self,
-        corpus: &dyn ExplorationCorpus<'k, K>,
+        corpus: &dyn ExplorationCorpus<A>,
         emit: &mut dyn FnMut(ExplorationEvent<'_>),
     ) -> Result<SearchStep, Error>;
 
@@ -107,12 +106,12 @@ pub trait ExplorationSession<'k, K: Kernel> {
 
 /// Factory for word exploration, used for bootstrap or optional ongoing search.
 /// Unlike CounterexampleSearch, a session survives individual model revisions.
-pub trait Explorer<'k, K: Kernel> {
+pub trait Explorer<'k, A: TreeAutomaton> {
     /// Create independent state. Borrowed start data must not be retained.
     fn start(
         &mut self,
         input: &ExplorationStart<'_>,
-    ) -> Result<Box<dyn ExplorationSession<'k, K> + 'k>, Error>;
+    ) -> Result<Box<dyn ExplorationSession<'k, A> + 'k>, Error>;
 
     /// Diagnostic name of the selected implementation.
     fn name(&self) -> &'static str {

@@ -1,18 +1,10 @@
 //! Replaceable fixed-role tree learning over paid observations.
 
 use crate::tree::{Arena, Id, Result};
+use crate::{Basis, RankCertificate};
 use kernel::Kernel;
 use model::TreeAutomaton;
 use std::future::Future;
-
-/// Constructor language used by one observation basis.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub enum TermDomain {
-    /// All native VPA constructors, including unmatched calls and returns.
-    General,
-    /// Only constructors preserving well-matched words.
-    WellMatched,
-}
 
 /// Mathematical limits consulted by fitting and counterexample refinement.
 #[derive(Clone, Copy, Debug)]
@@ -94,7 +86,7 @@ pub trait TermEnumeration {
 /// Async operations cooperate through source checkpoints; synchronous methods return promptly.
 pub trait TreeLearner<'k, K: Kernel + 'k> {
     /// Tree representation constructed by this implementation.
-    type Automaton: TreeAutomaton;
+    type Automaton: TreeAutomaton + 'k;
 
     /// Retained progress; restoring it must not reuse stale prepared data.
     type Snapshot;
@@ -116,7 +108,7 @@ pub trait TreeLearner<'k, K: Kernel + 'k> {
 
     /// Build a candidate after successful preparation.
     fn fit(
-        &self,
+        &mut self,
         source: &impl Observations<'k, K>,
     ) -> impl Future<Output = Result<Self::Automaton>>;
 
@@ -153,7 +145,7 @@ pub trait TreeLearner<'k, K: Kernel + 'k> {
 /// Restore a learner paired with the automaton representation it constructs.
 pub trait TreeLearnerFactory<'k, K: Kernel + 'k> {
     /// Produced representation; it may have any associated state type.
-    type Automaton: TreeAutomaton;
+    type Automaton: TreeAutomaton + 'k;
 
     /// Retained state accepted by this factory.
     type Snapshot;
@@ -172,6 +164,28 @@ pub trait TreeLearnerFactory<'k, K: Kernel + 'k> {
 
     /// Restore one independent learner without querying membership or performing fitting.
     fn restore(&self, snapshot: Self::Snapshot) -> Self::Learner;
+}
+
+/// Optional conversion from the standard recovery model to a selected representation.
+pub type RecoveryAdapter<'k, K, A> =
+    fn(crate::hypothesis::Hyp<'k, K>) -> crate::hypothesis::TreeHypothesis<A>;
+
+/// Tree learning compatible with the coordinator's observation checkpoints and rank evidence.
+pub trait VpaTreeLearning<'k, K: Kernel + 'k>:
+    TreeLearnerFactory<'k, K, Snapshot = Basis, Certificate = RankCertificate>
+{
+    /// Construct a constant language using the all-internal visibility map.
+    fn constant(
+        &self,
+        kernel: &'k K,
+        alphabet_size: usize,
+        accepted: bool,
+    ) -> Result<Self::Automaton>;
+
+    /// Enable the optional linear recovery path through an explicit representation adapter.
+    fn recovery_adapter(&self) -> Option<RecoveryAdapter<'k, K, Self::Automaton>> {
+        None
+    }
 }
 
 /// One fitting attempt; a candidate is finite evidence, never an equivalence claim.

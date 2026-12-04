@@ -17,9 +17,10 @@ use crate::ExplorationStats;
 use crate::config::Limits;
 use crate::run_error::{RunError, StopReason};
 use crate::session::population::Portfolio;
-use inference::hypothesis::Hyp;
+use inference::hypothesis::TreeHypothesis;
 use inference::tree::{Arena, Id};
 use kernel::{Kernel, Role};
+use model::TreeAutomaton;
 use std::{
     cell::RefCell,
     collections::BTreeMap,
@@ -130,7 +131,7 @@ pub struct Stats {
 
 type MembershipOracle<'a> = dyn FnMut(&[usize]) -> bool + 'a;
 
-pub(super) struct Runtime<'o, 'k, K: Kernel> {
+pub(super) struct Runtime<'o, 'k, K: Kernel, A: TreeAutomaton + 'k> {
     pub(super) kernel: &'k K,
     pub(super) arena: Arena,
     pub(super) raw: BTreeMap<Vec<usize>, bool>,
@@ -139,13 +140,13 @@ pub(super) struct Runtime<'o, 'k, K: Kernel> {
     pub(super) stats: Stats,
     pub(super) start: Instant,
     pub(super) civil: SystemTime,
-    pub(super) slots: Portfolio<'k, K>,
+    pub(super) slots: Portfolio<A>,
     pub(super) zero: bool,
     pub(super) positives: Vec<(usize, Vec<usize>)>,
     pub(super) active_branch: Option<usize>,
 }
 
-pub(super) type Shared<'o, 'k, K> = Rc<RefCell<Runtime<'o, 'k, K>>>;
+pub(super) type Shared<'o, 'k, K, A> = Rc<RefCell<Runtime<'o, 'k, K, A>>>;
 
 /// A label that was served, even if a stop was detected after committing it.
 /// No receipt is produced for a query rejected before serving its label.
@@ -164,7 +165,7 @@ impl Observation {
     }
 }
 
-impl<'o, 'k, K: Kernel> Runtime<'o, 'k, K> {
+impl<'o, 'k, K: Kernel, A: TreeAutomaton + 'k> Runtime<'o, 'k, K, A> {
     pub(super) fn check(&self) -> Result<()> {
         let elapsed = self.start.elapsed();
         let civil = self.civil.elapsed()?;
@@ -254,7 +255,10 @@ impl<'o, 'k, K: Kernel> Runtime<'o, 'k, K> {
         })
     }
 
-    pub(super) fn publication_audit(&mut self, h: &Hyp<'k, K>) -> Result<Option<Id>> {
+    pub(super) fn publication_audit<B: TreeAutomaton>(
+        &mut self,
+        h: &TreeHypothesis<B>,
+    ) -> Result<Option<Id>> {
         self.check()?;
 
         let mut ce = None;
@@ -303,12 +307,17 @@ impl Future for Yield {
     }
 }
 
-pub(super) async fn tick<'k, K: Kernel>(rt: &Shared<'_, 'k, K>) -> Result<()> {
+pub(super) async fn tick<'k, K: Kernel, A: TreeAutomaton + 'k>(
+    rt: &Shared<'_, 'k, K, A>,
+) -> Result<()> {
     Yield(false).await;
     rt.borrow().check()
 }
 
-pub(super) async fn mq<'k, K: Kernel>(rt: &Shared<'_, 'k, K>, t: Id) -> Result<bool> {
+pub(super) async fn mq<'k, K: Kernel, A: TreeAutomaton + 'k>(
+    rt: &Shared<'_, 'k, K, A>,
+    t: Id,
+) -> Result<bool> {
     tick(rt).await?;
 
     let mut r = rt.borrow_mut();
@@ -324,7 +333,9 @@ pub(super) async fn mq<'k, K: Kernel>(rt: &Shared<'_, 'k, K>, t: Id) -> Result<b
     r.observe(&w)?.finish()
 }
 
-pub(super) fn charge<'k, K: Kernel>(rt: &Shared<'_, 'k, K>) -> Result<()> {
+pub(super) fn charge<'k, K: Kernel, A: TreeAutomaton + 'k>(
+    rt: &Shared<'_, 'k, K, A>,
+) -> Result<()> {
     let mut r = rt.borrow_mut();
 
     r.check()?;

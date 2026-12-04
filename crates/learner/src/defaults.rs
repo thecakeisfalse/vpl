@@ -7,6 +7,7 @@ impl Default for Learner<'static, kernel::ExactKernel, inference::LinearTreeFact
     fn default() -> Self {
         Self::new(
             &kernel::ExactKernel,
+            crate::LinearTreeFactory,
             crate::DirectedSearch,
             crate::Z3Solver::default(),
             crate::EnumeratingExplorer,
@@ -46,7 +47,7 @@ pub fn learn<S: Clone>(
     oracle: &mut impl FnMut(&[S]) -> bool,
     seeds: &[Word],
     config: &LearningConfig,
-) -> Result<LearningResult<'static, kernel::ExactKernel>> {
+) -> Result<LearningResult<model::LinearTreeAutomaton<'static, kernel::ExactKernel>>> {
     Learner::default().learn(alphabet, oracle, seeds, config)
 }
 
@@ -60,7 +61,7 @@ pub fn learn_indices(
     oracle: impl FnMut(&[usize]) -> bool,
     seeds: &[Vec<usize>],
     config: &LearningConfig,
-) -> Result<LearningResult<'static, kernel::ExactKernel>> {
+) -> Result<LearningResult<model::LinearTreeAutomaton<'static, kernel::ExactKernel>>> {
     Learner::default().learn_indices(alphabet_size, oracle, seeds, config)
 }
 

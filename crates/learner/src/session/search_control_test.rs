@@ -5,6 +5,7 @@ use crate::{
     session::Stats,
     session::population::{Published, Slot},
 };
+use inference::hypothesis::Hyp;
 use inference::tree::Arena;
 use kernel::Role;
 use model::{Model, ModelData, ModelOperation as Op};
@@ -16,7 +17,12 @@ use std::{
 
 fn runtime(
     oracle: impl FnMut(&[usize]) -> bool + 'static,
-) -> Shared<'static, 'static, kernel::ExactKernel> {
+) -> Shared<
+    'static,
+    'static,
+    kernel::ExactKernel,
+    model::LinearTreeAutomaton<'static, kernel::ExactKernel>,
+> {
     let accepting = Model::new(
         &kernel::ExactKernel,
         ModelData {
@@ -35,9 +41,7 @@ fn runtime(
     .expect("valid accepting fixture");
     let hypotheses = [
         Hyp::zero_with_kernel(1, &kernel::ExactKernel),
-        Hyp {
-            model: Rc::new(accepting),
-        },
+        Hyp::from_model(accepting, 2),
     ];
     let initial_slots = hypotheses
         .into_iter()
@@ -91,8 +95,8 @@ fn runtime(
 }
 
 fn ready<'k>(
-    rt: &Shared<'_, 'k, kernel::ExactKernel>,
-) -> ExplorationController<'k, kernel::ExactKernel> {
+    rt: &Shared<'_, 'k, kernel::ExactKernel, model::LinearTreeAutomaton<'k, kernel::ExactKernel>>,
+) -> ExplorationController<'k, model::LinearTreeAutomaton<'k, kernel::ExactKernel>> {
     let mut search = ExplorationController::new(Box::new(crate::HybridExplorer), 1, Some(&[]), rt);
 
     for _ in 0..10 {

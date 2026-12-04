@@ -4,6 +4,7 @@ use crate::run_error::Result;
 use crate::run_error::RunError;
 use crate::session::Shared;
 use kernel::Kernel;
+use model::TreeAutomaton;
 use search::acq::Acquisition;
 use std::{sync::Arc, time::Instant};
 
@@ -38,7 +39,10 @@ fn acquisition_error(error: search::acq::Error) -> RunError {
 }
 
 impl AdaptiveSource {
-    pub(crate) fn new<K: Kernel>(alphabet: usize, rt: &Shared<'_, '_, K>) -> Self {
+    pub(crate) fn new<K: Kernel, A: TreeAutomaton>(
+        alphabet: usize,
+        rt: &Shared<'_, '_, K, A>,
+    ) -> Self {
         let runtime = rt.borrow();
 
         Self {
@@ -54,7 +58,10 @@ impl AdaptiveSource {
         self.stopped.get_or_insert("trajectory_stopped");
     }
 
-    pub(crate) fn round<K: Kernel>(&mut self, rt: &Shared<'_, '_, K>) -> Result<()> {
+    pub(crate) fn round<K: Kernel, A: TreeAutomaton>(
+        &mut self,
+        rt: &Shared<'_, '_, K, A>,
+    ) -> Result<()> {
         let begin = Instant::now();
 
         self.stats.rounds += 1;

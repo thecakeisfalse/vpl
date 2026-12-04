@@ -11,7 +11,9 @@ use kernel::Kernel;
 use crate::run_error::Result;
 use crate::run_error::{RunError, StopReason};
 use crate::session::structural;
-use inference::hypothesis::Hyp;
+use inference::RecoveryAdapter;
+use inference::hypothesis::TreeHypothesis;
+use model::TreeAutomaton;
 use search::anchor_search;
 
 const COVERAGE_MQ_DIVISOR: usize = 6;
@@ -20,8 +22,8 @@ const COVERAGE_TIME_DIVISOR: u32 = 8;
 
 const REFIT_TRIGGER_RANK: usize = 32;
 
-#[derive(Default)]
-pub(super) struct Recovery {
+pub(super) struct Recovery<'k, K: Kernel, A: TreeAutomaton> {
+    adapter: Option<RecoveryAdapter<'k, K, A>>,
     anchors: Vec<Vec<usize>>,
     coverage_mq: usize,
     tried: bool,
@@ -30,10 +32,22 @@ pub(super) struct Recovery {
     reason: String,
 }
 
-impl Recovery {
-    pub(super) fn discover<'k, K: Kernel>(
+impl<'k, K: Kernel, A: TreeAutomaton + 'k> Recovery<'k, K, A> {
+    pub(super) fn new(adapter: Option<RecoveryAdapter<'k, K, A>>) -> Self {
+        Self {
+            adapter,
+            anchors: Vec::new(),
+            coverage_mq: 0,
+            tried: false,
+            recovery_mq: 0,
+            trigger_mq: None,
+            reason: String::new(),
+        }
+    }
+
+    pub(super) fn discover(
         &mut self,
-        rt: &Shared<'_, 'k, K>,
+        rt: &Shared<'_, 'k, K, A>,
         alphabet: usize,
         first: &[usize],
     ) -> Result<()> {
@@ -72,8 +86,8 @@ impl Recovery {
         result.map(|_| ()).map_err(RunError::from)
     }
 
-    pub(super) fn needs_alternate<'k, K: Kernel>(&self, rt: &Shared<'_, 'k, K>) -> bool {
-        if self.tried {
+    pub(super) fn needs_alternate(&self, rt: &Shared<'_, 'k, K, A>) -> bool {
+        if self.tried || self.adapter.is_none() {
             return false;
         }
 
@@ -88,12 +102,16 @@ impl Recovery {
         }) && r.slots.iter().all(|s| s.published.is_none())
     }
 
-    pub(super) fn try_alternate<'k, K: Kernel>(
+    pub(super) fn try_alternate(
         &mut self,
-        rt: &Shared<'_, 'k, K>,
+        rt: &Shared<'_, 'k, K, A>,
         alphabet: usize,
         seeds: &[Vec<usize>],
-    ) -> Result<Option<Hyp<'k, K>>> {
+    ) -> Result<Option<TreeHypothesis<A>>> {
+        let Some(adapter) = self.adapter else {
+            return Ok(None);
+        };
+
         self.tried = true;
 
         let start = rt.borrow().stats.mq;
@@ -119,14 +137,14 @@ impl Recovery {
 
                     tracing::debug!(
                         event = "global_publication",
-                        rank = h.model.rank(),
+                        rank = h.rank(),
                         mq = r.stats.mq,
                         elapsed_us = r.start.elapsed().as_micros(),
                         "Recovery model published"
                     );
                 }
 
-                Ok(h)
+                Ok(h.map(adapter))
             }
             Err(e)
                 if matches!(
@@ -148,9 +166,9 @@ impl Recovery {
         }
     }
 
-    pub(super) fn json<K: Kernel>(
+    pub(super) fn json(
         &self,
-        directed: &SearchController<'_, K>,
+        directed: &SearchController<A>,
         admission: &Admission,
     ) -> serde_json::Value {
         serde_json::json!({

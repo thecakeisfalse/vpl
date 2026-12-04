@@ -41,6 +41,7 @@ pub(crate) fn learner() -> crate::Learner<'static, kernel::ExactKernel, inferenc
 {
     crate::Learner::new(
         &kernel::ExactKernel,
+        crate::LinearTreeFactory,
         crate::DirectedSearch,
         role_solver(),
         crate::EnumeratingExplorer,
@@ -75,7 +76,7 @@ pub(crate) fn learn_recovery<'a>(
     limits: Limits,
     sequential: bool,
     seeds: &[Vec<usize>],
-) -> crate::session::run::SeededOutcome<'static, kernel::ExactKernel> {
+) -> crate::session::run::SeededOutcome<model::LinearTreeAutomaton<'static, kernel::ExactKernel>> {
     crate::session::run::learn_recovery_with(
         crate::session::run::RunInput {
             alphabet,

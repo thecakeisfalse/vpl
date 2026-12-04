@@ -4,27 +4,12 @@ use crate::error::{Error, Failure, Limit};
 use crate::term_enumeration::Cursor;
 use crate::tree::{Arena, Id, Op, Result, signature, wm_op};
 use crate::{
-    Basis, EnumerationStep, FitEvent, Observations, RefinementKind, TermDomain, TermEnumeration,
-    TreeLearner, TreeLearnerFactory,
+    Basis, EnumerationStep, FitEvent, Observations, RankCertificate, RecoveryAdapter,
+    RefinementKind, TermDomain, TermEnumeration, TreeLearner, TreeLearnerFactory, VpaTreeLearning,
 };
 use kernel::{Kernel, MAX_DIMENSION, Role};
 use model::{LinearTreeAutomaton, TreeAutomaton};
 use std::collections::BTreeMap;
-
-/// A rank obstruction witnessed by actual labelled observations.
-#[derive(Clone, Debug)]
-pub struct RankCertificate {
-    /// Order of the nonsingular labelled observation minor.
-    pub order: usize,
-    /// Symbol roles required by this witness.
-    pub support: Vec<(usize, Role)>,
-    /// Packed rows of the labelled observation matrix.
-    pub basis: Vec<u64>,
-    /// Arena-local roots needed to reconstruct the witness.
-    pub roots: Vec<usize>,
-    /// Component indices and their witnessed dimensions.
-    pub components: Vec<(usize, usize)>,
-}
 
 /// Observation rows and their inverse share the same preparation lifetime.
 #[derive(Debug)]
@@ -286,30 +271,6 @@ impl TermEnumeration for Enumeration {
     }
 }
 
-/// Learning families accepted by the current packed linear VPA coordinator.
-/// The general tree-learning interface also permits other representations.
-pub trait LinearTreeLearning<'k, K: Kernel + 'k>:
-    TreeLearnerFactory<
-        'k,
-        K,
-        Automaton = model::LinearTreeAutomaton<'k, K>,
-        Snapshot = crate::Basis,
-        Certificate = crate::RankCertificate,
-    >
-{
-}
-
-impl<'k, K: Kernel + 'k, F> LinearTreeLearning<'k, K> for F where
-    F: TreeLearnerFactory<
-            'k,
-            K,
-            Automaton = model::LinearTreeAutomaton<'k, K>,
-            Snapshot = crate::Basis,
-            Certificate = crate::RankCertificate,
-        >
-{
-}
-
 /// Standard factory for the packed multilinear learning implementation.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct LinearTreeFactory;
@@ -322,6 +283,21 @@ impl<'k, K: Kernel + 'k> TreeLearnerFactory<'k, K> for LinearTreeFactory {
 
     fn restore(&self, snapshot: Basis) -> LinearTreeLearner {
         LinearTreeLearner::from_basis(snapshot)
+    }
+}
+
+impl<'k, K: Kernel + 'k> VpaTreeLearning<'k, K> for LinearTreeFactory {
+    fn constant(
+        &self,
+        kernel: &'k K,
+        alphabet_size: usize,
+        accepted: bool,
+    ) -> Result<Self::Automaton> {
+        LinearTreeAutomaton::constant(kernel, alphabet_size, accepted).map_err(Error::from)
+    }
+
+    fn recovery_adapter(&self) -> Option<RecoveryAdapter<'k, K, Self::Automaton>> {
+        Some(std::convert::identity)
     }
 }
 
@@ -343,7 +319,7 @@ impl<'k, K: Kernel + 'k> TreeLearner<'k, K> for LinearTreeLearner {
         Self::prepare(self, source).await
     }
 
-    async fn fit(&self, source: &impl Observations<'k, K>) -> Result<Self::Automaton> {
+    async fn fit(&mut self, source: &impl Observations<'k, K>) -> Result<Self::Automaton> {
         Self::fit(self, source).await
     }
 

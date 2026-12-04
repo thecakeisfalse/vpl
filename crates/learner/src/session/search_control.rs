@@ -6,8 +6,9 @@ use crate::{
     ExplorationCorpus, ExplorationEvent, ExplorationFeedback, ExplorationSession, ExplorationStart,
     ExplorationStats, Explorer, ModelSnapshot,
 };
-use inference::hypothesis::Hyp;
+use inference::hypothesis::TreeHypothesis;
 use kernel::Kernel;
+use model::TreeAutomaton;
 use search::{
     CounterexampleSearch, Error as SearchError, ProbeKind, Publication, SearchSession, SearchStart,
     SearchStep, SearchView,
@@ -19,15 +20,15 @@ const POSITIVE_SAMPLE_LIMIT: usize = 256;
 const SEARCH_QUANTUM: usize = 16;
 
 type Revision = (usize, usize);
-struct Queue<'k, K: Kernel> {
+struct Queue<A: TreeAutomaton> {
     revision: Revision,
-    hypothesis: Rc<Hyp<'k, K>>,
+    hypothesis: Rc<TreeHypothesis<A>>,
     session: Box<dyn SearchSession>,
 }
 
-pub(crate) struct SearchController<'k, K: Kernel> {
+pub(crate) struct SearchController<A: TreeAutomaton> {
     provider: Box<dyn CounterexampleSearch>,
-    active: Option<Queue<'k, K>>,
+    active: Option<Queue<A>>,
     started: BTreeSet<Revision>,
     first_model: Option<(usize, u128)>,
     short_mq: usize,
@@ -41,7 +42,7 @@ pub(crate) struct SearchController<'k, K: Kernel> {
     error: Option<SearchError>,
 }
 
-impl<'k, K: Kernel> SearchController<'k, K> {
+impl<A: TreeAutomaton> SearchController<A> {
     pub(crate) fn new(provider: Box<dyn CounterexampleSearch>) -> Self {
         Self {
             provider,
@@ -67,15 +68,15 @@ impl<'k, K: Kernel> SearchController<'k, K> {
             "planning_us":self.planning_us,"planning_skipped":self.planning_skipped,"invalid_proposals":self.invalid_proposals,"error":self.error})
     }
 
-    fn disable(&mut self, rt: &Shared<'_, 'k, K>, error: SearchError) {
+    fn disable<'k, K: Kernel>(&mut self, rt: &Shared<'_, 'k, K, A>, error: SearchError) {
         self.active = None;
         rt.borrow_mut().stats.search_error = Some(error.clone());
         self.error = Some(error);
     }
 
-    pub(crate) fn round(
+    pub(crate) fn round<'k, K: Kernel>(
         &mut self,
-        rt: &Shared<'_, 'k, K>,
+        rt: &Shared<'_, 'k, K, A>,
         alphabet: usize,
         seeds: &[Vec<usize>],
     ) -> Result<()> {
@@ -119,8 +120,8 @@ impl<'k, K: Kernel> SearchController<'k, K> {
                 .filter_map(|(id, s)| s.published.as_ref().map(|p| (id, s.branch, p)))
                 .filter(|(id, _, p)| !self.started.contains(&(*id, p.revision)))
                 .min_by(|(ai, ab, a), (bi, bb, b)| {
-                    (a.hyp.model.rank(), a.hyp.model.roles(), ab, ai).cmp(&(
-                        b.hyp.model.rank(),
+                    (a.hyp.rank(), a.hyp.model.roles(), ab, ai).cmp(&(
+                        b.hyp.rank(),
                         b.hyp.model.roles(),
                         bb,
                         bi,
@@ -278,7 +279,7 @@ impl<'k, K: Kernel> SearchController<'k, K> {
     }
 }
 
-impl<'o, 'k, K: Kernel> ExplorationCorpus<'k, K> for Runtime<'o, 'k, K> {
+impl<'o, 'k, K: Kernel, A: TreeAutomaton> ExplorationCorpus<A> for Runtime<'o, 'k, K, A> {
     fn labels(&self) -> &std::collections::BTreeMap<Vec<usize>, bool> {
         &self.raw
     }
@@ -293,7 +294,7 @@ impl<'o, 'k, K: Kernel> ExplorationCorpus<'k, K> for Runtime<'o, 'k, K> {
         self.slots.len()
     }
 
-    fn publication(&self, index: usize) -> Option<ModelSnapshot<'k, K>> {
+    fn publication(&self, index: usize) -> Option<ModelSnapshot<A>> {
         let slot = self.slots.get(index)?;
 
         if slot.disabled {
@@ -312,8 +313,8 @@ impl<'o, 'k, K: Kernel> ExplorationCorpus<'k, K> for Runtime<'o, 'k, K> {
     }
 }
 
-fn trace_exploration<'k, K: Kernel>(
-    runtime: &Runtime<'_, 'k, K>,
+fn trace_exploration<'k, K: Kernel, A: TreeAutomaton>(
+    runtime: &Runtime<'_, 'k, K, A>,
     event: ExplorationEvent<'_>,
     stats: &ExplorationStats,
 ) {
@@ -352,18 +353,18 @@ fn trace_exploration<'k, K: Kernel>(
 }
 
 /// Generic driver: policy selection is external; MQ and clock checks stay here.
-pub(crate) struct ExplorationController<'k, K: Kernel> {
-    session: Option<Box<dyn ExplorationSession<'k, K> + 'k>>,
+pub(crate) struct ExplorationController<'k, A: TreeAutomaton> {
+    session: Option<Box<dyn ExplorationSession<'k, A> + 'k>>,
     alphabet: usize,
     stats: ExplorationStats,
 }
 
-impl<'k, K: Kernel> ExplorationController<'k, K> {
-    pub(crate) fn new(
-        mut provider: Box<dyn Explorer<'k, K> + 'k>,
+impl<'k, A: TreeAutomaton + 'k> ExplorationController<'k, A> {
+    pub(crate) fn new<K: Kernel>(
+        mut provider: Box<dyn Explorer<'k, A> + 'k>,
         alphabet: usize,
         seed: Option<&[usize]>,
-        rt: &Shared<'_, 'k, K>,
+        rt: &Shared<'_, 'k, K, A>,
     ) -> Self {
         let begin = Instant::now();
         let runtime = rt.borrow();
@@ -419,7 +420,7 @@ impl<'k, K: Kernel> ExplorationController<'k, K> {
         }
     }
 
-    pub(crate) fn poll(&mut self, rt: &Shared<'_, 'k, K>) -> Result<()> {
+    pub(crate) fn poll<K: Kernel>(&mut self, rt: &Shared<'_, 'k, K, A>) -> Result<()> {
         if !self.is_active() {
             return Ok(());
         }
@@ -440,7 +441,7 @@ impl<'k, K: Kernel> ExplorationController<'k, K> {
         result
     }
 
-    fn dispatch(&mut self, rt: &Shared<'_, 'k, K>) -> Result<()> {
+    fn dispatch<K: Kernel>(&mut self, rt: &Shared<'_, 'k, K, A>) -> Result<()> {
         let step = {
             let runtime = rt.borrow();
 

@@ -4,17 +4,17 @@ use crate::{
     Error, ExplorationCorpus, ExplorationEvent, ExplorationSession, ExplorationStart, Explorer,
     ProbeKind, Proposal, SearchStep,
 };
-use kernel::Kernel;
+use model::TreeAutomaton;
 
 /// Enumerate words by increasing length, then alphabet order.
 #[derive(Default)]
 pub struct EnumeratingExplorer;
 
-impl<'k, K: Kernel + 'k> Explorer<'k, K> for EnumeratingExplorer {
+impl<'k, A: TreeAutomaton + 'k> Explorer<'k, A> for EnumeratingExplorer {
     fn start(
         &mut self,
         input: &ExplorationStart<'_>,
-    ) -> Result<Box<dyn ExplorationSession<'k, K> + 'k>, Error> {
+    ) -> Result<Box<dyn ExplorationSession<'k, A> + 'k>, Error> {
         Ok(Box::new(Enumeration {
             alphabet: input.alphabet_size,
             limit: input.word_limit,
@@ -56,10 +56,10 @@ pub fn advance_word(word: &mut Vec<usize>, alphabet: usize, limit: usize) -> boo
     true
 }
 
-impl<'k, K: Kernel> ExplorationSession<'k, K> for Enumeration {
+impl<'k, A: TreeAutomaton + 'k> ExplorationSession<'k, A> for Enumeration {
     fn step(
         &mut self,
-        _: &dyn ExplorationCorpus<'k, K>,
+        _: &dyn ExplorationCorpus<A>,
         _: &mut dyn FnMut(ExplorationEvent<'_>),
     ) -> Result<SearchStep, Error> {
         let Some(word) = self.next.take() else {
