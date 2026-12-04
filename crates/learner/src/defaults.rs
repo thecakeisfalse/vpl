@@ -3,7 +3,7 @@
 use crate::{Learner, LearningConfig, LearningResult, Result};
 use kernel::{Alphabet, Word};
 
-impl Default for Learner<'static, kernel::ExactKernel> {
+impl Default for Learner<'static, kernel::ExactKernel, inference::LinearTreeFactory> {
     fn default() -> Self {
         Self::new(
             &kernel::ExactKernel,

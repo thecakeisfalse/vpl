@@ -7,7 +7,10 @@ use crate::session::{Shared, mq, tick};
 use inference::Limit as InferenceLimit;
 use inference::hypothesis::Hyp;
 use inference::tree::{Arena, Id};
-use inference::{EnumerationStep, FitEvent, FitLimits, RankCertificate, RefinementKind};
+use inference::{
+    Basis, EnumerationStep, FitEvent, FitLimits, RankCertificate, RefinementKind, TermEnumeration,
+    TreeLearner, TreeProposal,
+};
 use kernel::Kernel;
 
 /// Borrows the existing runtime; inference owns neither its ledger nor its kernel.
@@ -85,12 +88,21 @@ fn pending_counterexample<'k, K: Kernel>(
     Ok(None)
 }
 
-pub(crate) async fn recovery_worker<'k, K: Kernel>(
+pub(crate) async fn recovery_worker<'k, K: Kernel, L>(
     rt: Shared<'_, 'k, K>,
     id: usize,
     branch_ceiling: usize,
-) -> Result<RankCertificate> {
-    let mut basis = rt.borrow().slots[id].basis.snapshot();
+    mut learner: L,
+) -> Result<RankCertificate>
+where
+    L: TreeLearner<
+            'k,
+            K,
+            Automaton = model::LinearTreeAutomaton<'k, K>,
+            Snapshot = Basis,
+            Certificate = RankCertificate,
+        >,
+{
     let source = WorkerObservations(&rt);
 
     loop {
@@ -98,20 +110,22 @@ pub(crate) async fn recovery_worker<'k, K: Kernel>(
             return Err(InferenceLimit::ConditionalIneligible.into());
         }
 
-        basis.prepare(&source).await?;
-        rt.borrow_mut().slots.update_basis(id, &basis);
-
-        let ceiling = {
-            let r = rt.borrow();
+        let proposal = inference::propose(&mut learner, &source, |basis| {
+            let mut r = rt.borrow_mut();
+            r.slots.update_basis(id, &basis);
             recovery_slot_ceiling(r.slots[id].revision, branch_ceiling, r.limits.rank)
+        })
+        .await?;
+
+        let (automaton, mut ce) = match proposal {
+            TreeProposal::SizeLimit(certificate) => return Ok(certificate),
+            TreeProposal::Candidate {
+                automaton,
+                counterexample,
+            } => (automaton, counterexample),
         };
-
-        if basis.rank() > ceiling {
-            return basis.certificate(&source).map_err(RunError::from);
-        }
-
-        let h = basis.fit(&source).await?;
-        let mut ce = basis.grid_counterexample(&source, &h).await?;
+        let roles = rt.borrow().slots[id].basis.roles().to_vec();
+        let h = Hyp::from_automaton(roles, automaton)?;
 
         if ce.is_none() {
             ce = rt.borrow_mut().publication_audit(&h)?;
@@ -140,7 +154,7 @@ pub(crate) async fn recovery_worker<'k, K: Kernel>(
             let mut level = 1;
 
             'search: loop {
-                let mut cursor = basis.enumerate(level)?;
+                let mut cursor = learner.enumerate(level)?;
 
                 loop {
                     tick(&rt).await?;
@@ -161,7 +175,9 @@ pub(crate) async fn recovery_worker<'k, K: Kernel>(
                         EnumerationStep::Exhausted => break,
                         EnumerationStep::Pending => continue,
                         EnumerationStep::Term(term) => {
-                            ce = basis.term_counterexample(&source, &h, term).await?;
+                            ce = learner
+                                .term_counterexample(&source, h.model.automaton(), term)
+                                .await?;
 
                             if ce.is_some() {
                                 break 'search;
@@ -176,10 +192,10 @@ pub(crate) async fn recovery_worker<'k, K: Kernel>(
         }
 
         rt.borrow_mut().withdraw(id);
-        basis
+        learner
             .refine(
                 &source,
-                &h,
+                h.model.automaton(),
                 ce.ok_or(RunError::Invariant {
                     operation: "missing ce",
                 })?,

@@ -133,7 +133,7 @@ fn empty_alphabet_can_accept_epsilon_without_any_transitions() -> crate::Result<
         final_vector: 1,
     };
     let model = Model::new(&kernel::ExactKernel, data)?;
-    let automaton = model.to_vpa(crate::ExportLimits::default())?;
+    let automaton = crate::Vpa::from_model(&model, crate::ExportLimits::default())?;
 
     assert!(model.accepts_indices(&[])?);
     assert!(automaton.accepts_indices(&[])?);

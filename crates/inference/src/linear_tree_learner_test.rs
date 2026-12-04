@@ -1,5 +1,7 @@
 use super::*;
+use crate::FitLimits;
 use kernel::ExactKernel;
+use model::TreeAutomaton;
 use std::{
     cell::RefCell,
     future::Future,
@@ -48,14 +50,14 @@ impl<'k, K: Kernel> TestObservations<'k, K> {
         }
     }
 
-    fn seed(&self, roles: Vec<Role>, domain: TermDomain, word: &[usize]) -> Basis {
+    fn seed(&self, roles: Vec<Role>, domain: TermDomain, word: &[usize]) -> LinearTreeLearner {
         assert!((self.membership)(word));
 
         let mut state = self.state.borrow_mut();
         let positive = state.arena.encode(word, &roles).unwrap();
 
         state.paid.insert(word.to_vec(), true);
-        Basis::seed(roles, domain, positive)
+        LinearTreeLearner::from_basis(Basis::seed(roles, domain, positive))
     }
 
     fn take_trace(&self) -> Vec<Trace> {
@@ -154,9 +156,12 @@ fn fitting_and_native_refinement_work_without_learner_or_z3() {
         run(basis.prepare(&source)).unwrap();
 
         let hypothesis = run(basis.fit(&source)).unwrap();
-        let counterexample = words(1, 8)
-            .into_iter()
-            .find(|word| hypothesis.accepts(word) != (source.membership)(word));
+        let counterexample = words(1, 8).into_iter().find(|word| {
+            model::Eta::new(basis.basis().roles())
+                .accepts(&hypothesis, word)
+                .unwrap()
+                != (source.membership)(word)
+        });
 
         let Some(word) = counterexample else {
             assert!(basis.rank() > 1);
@@ -172,7 +177,7 @@ fn fitting_and_native_refinement_work_without_learner_or_z3() {
         };
 
         let term = source
-            .with_arena(|arena| arena.encode(&word, basis.roles()))
+            .with_arena(|arena| arena.encode(&word, basis.basis().roles()))
             .unwrap();
 
         run(basis.refine(&source, &hypothesis, term)).unwrap();
@@ -195,17 +200,27 @@ fn general_domain_retains_pending_calls_and_bottom_returns() {
         run(basis.prepare(&source)).unwrap();
 
         let hypothesis = run(basis.fit(&source)).unwrap();
-        let counterexample = words(2, 4)
-            .into_iter()
-            .find(|word| !hypothesis.accepts(word));
+        let counterexample = words(2, 4).into_iter().find(|word| {
+            !model::Eta::new(basis.basis().roles())
+                .accepts(&hypothesis, word)
+                .unwrap()
+        });
         let Some(word) = counterexample else {
-            assert!(hypothesis.accepts(&[0]));
-            assert!(hypothesis.accepts(&[1]));
+            assert!(
+                model::Eta::new(basis.basis().roles())
+                    .accepts(&hypothesis, &[0])
+                    .unwrap()
+            );
+            assert!(
+                model::Eta::new(basis.basis().roles())
+                    .accepts(&hypothesis, &[1])
+                    .unwrap()
+            );
             return;
         };
 
         let term = source
-            .with_arena(|arena| arena.encode(&word, basis.roles()))
+            .with_arena(|arena| arena.encode(&word, basis.basis().roles()))
             .unwrap();
 
         run(basis.refine(&source, &hypothesis, term)).unwrap();
@@ -223,7 +238,7 @@ fn snapshots_replay_grids_and_interruption_does_not_change_the_retained_basis() 
     run(basis.prepare(&source)).unwrap();
 
     let first = source.take_trace();
-    let mut snapshot = basis.snapshot();
+    let mut snapshot = LinearTreeLearner::from_basis(basis.snapshot());
 
     assert!(run(snapshot.fit(&source)).is_err());
     assert!(snapshot.enumerate(1).is_err());
@@ -244,7 +259,7 @@ fn snapshots_replay_grids_and_interruption_does_not_change_the_retained_basis() 
         snapshot.dimensions().collect::<Vec<_>>(),
         retained.dimensions().collect::<Vec<_>>()
     );
-    assert_eq!(snapshot.roles(), retained.roles());
+    assert_eq!(snapshot.basis().roles(), retained.roles());
     assert_eq!(source.take_trace(), vec![Trace::Checkpoint]);
 }
 
@@ -268,9 +283,21 @@ fn well_matched_domain_zeroes_unmatched_operations_and_certifies_only_prepared_g
     };
     let certificate = basis.certificate(&source).unwrap();
 
-    assert!(hypothesis.accepts(&[]));
-    assert!(!hypothesis.accepts(&[0]));
-    assert!(!hypothesis.accepts(&[1]));
+    assert!(
+        model::Eta::new(basis.basis().roles())
+            .accepts(&hypothesis, &[])
+            .unwrap()
+    );
+    assert!(
+        !model::Eta::new(basis.basis().roles())
+            .accepts(&hypothesis, &[0])
+            .unwrap()
+    );
+    assert!(
+        !model::Eta::new(basis.basis().roles())
+            .accepts(&hypothesis, &[1])
+            .unwrap()
+    );
     assert_eq!(certificate.order, basis.rank());
     assert!(certificate.components.contains(&(1, 1)));
     let trace = source.take_trace();
@@ -304,7 +331,7 @@ fn well_matched_domain_zeroes_unmatched_operations_and_certifies_only_prepared_g
 fn every_refinement_checkpoint_propagates_interruption_without_committing_the_snapshot() {
     fn prepared<'k>(
         source: &TestObservations<'k, ExactKernel>,
-    ) -> (Basis, Hyp<'k, ExactKernel>, Id) {
+    ) -> (LinearTreeLearner, LinearTreeAutomaton<'k, ExactKernel>, Id) {
         let mut basis = source.seed(vec![Role::Internal], TermDomain::General, &[]);
 
         run(basis.prepare(source)).unwrap();
@@ -331,7 +358,7 @@ fn every_refinement_checkpoint_propagates_interruption_without_committing_the_sn
     for interrupted_at in 0..refinement_checkpoints {
         let source = TestObservations::new(&kernel, |word| word.len() % 2 == 0);
         let (mut basis, hypothesis, term) = prepared(&source);
-        let mut retained = basis.snapshot();
+        let mut retained = LinearTreeLearner::from_basis(basis.snapshot());
         let rank = retained.rank();
         let before = source.state.borrow().checkpoints;
 
@@ -352,7 +379,9 @@ fn every_refinement_checkpoint_propagates_interruption_without_committing_the_sn
 
         let restored = run(retained.fit(&source)).unwrap();
 
-        assert_eq!(restored.model.to_json(), hypothesis.model.to_json());
+        assert_eq!(restored.tables(), hypothesis.tables());
+        assert_eq!(restored.dimensions(), hypothesis.dimensions());
+        assert_eq!(restored.final_vector(), hypothesis.final_vector());
     }
 }
 
@@ -374,11 +403,13 @@ fn prepared_component_inverses_are_reused_without_changing_query_order() {
     let second = run(basis.fit(&source)).unwrap();
     let second_trace = source.take_trace();
 
-    assert_eq!(first.model.to_json(), second.model.to_json());
+    assert_eq!(first.tables(), second.tables());
+    assert_eq!(first.dimensions(), second.dimensions());
+    assert_eq!(first.final_vector(), second.final_vector());
     assert_eq!(first_trace, second_trace);
     assert_eq!(*kernel.inverse_sizes.borrow(), dimensions);
 
-    let mut resumed = basis.snapshot();
+    let mut resumed = LinearTreeLearner::from_basis(basis.snapshot());
 
     run(resumed.prepare(&source)).unwrap();
     run(resumed.fit(&source)).unwrap();
@@ -390,4 +421,268 @@ fn prepared_component_inverses_are_reused_without_changing_query_order() {
         .collect::<Vec<_>>();
 
     assert_eq!(*kernel.inverse_sizes.borrow(), replayed);
+}
+
+mod replaceable_learning {
+    use super::*;
+    use crate::{TreeLearner, TreeLearnerFactory, TreeProposal, propose};
+
+    #[derive(Clone, Copy, Debug)]
+    enum LengthState {
+        Empty,
+        Nonempty,
+    }
+
+    struct TableAutomaton {
+        empty: bool,
+        nonempty: bool,
+    }
+
+    impl TreeAutomaton for TableAutomaton {
+        type State = LengthState;
+        type Error = model::Error;
+
+        fn operations(&self) -> impl Iterator<Item = Op> {
+            [Op::E(0), Op::I(0, 0), Op::U(0)].into_iter()
+        }
+
+        fn transition(&self, op: Op, children: &[LengthState]) -> model::Result<LengthState> {
+            match (op, children) {
+                (Op::E(0), []) => Ok(LengthState::Empty),
+                (Op::I(0, 0), [_]) => Ok(LengthState::Nonempty),
+                (Op::U(0), [state]) => Ok(*state),
+                _ => Err(model::Error::UnknownOperation { operation: op }),
+            }
+        }
+
+        fn is_accepting(&self, state: &LengthState) -> bool {
+            match state {
+                LengthState::Empty => self.empty,
+                LengthState::Nonempty => self.nonempty,
+            }
+        }
+    }
+
+    #[derive(Clone, Default)]
+    struct TableLearner {
+        empty: Option<bool>,
+        nonempty: Option<bool>,
+        ready: bool,
+    }
+
+    struct EmptyEnumeration;
+
+    impl TermEnumeration for EmptyEnumeration {
+        fn step(&mut self, _: &mut Arena) -> Result<EnumerationStep> {
+            Ok(EnumerationStep::Exhausted)
+        }
+    }
+
+    impl<'k, K: Kernel + 'k> TreeLearner<'k, K> for TableLearner {
+        type Automaton = TableAutomaton;
+        type Snapshot = Self;
+        type Certificate = ();
+        type Enumeration = EmptyEnumeration;
+
+        fn snapshot(&self) -> Self {
+            Self {
+                ready: false,
+                ..self.clone()
+            }
+        }
+
+        fn size(&self) -> usize {
+            if self.nonempty.is_some() && self.nonempty != self.empty {
+                2
+            } else {
+                1
+            }
+        }
+
+        async fn prepare(&mut self, source: &impl Observations<'k, K>) -> Result<()> {
+            self.ready = false;
+
+            let term = source.with_arena(|arena| arena.encode(&[], &[Role::Internal]))?;
+
+            self.empty = Some(source.query(term).await?);
+            self.ready = true;
+            Ok(())
+        }
+
+        async fn fit(&self, source: &impl Observations<'k, K>) -> Result<TableAutomaton> {
+            if !self.ready {
+                return Err(Failure::Invariant {
+                    operation: "unprepared table fit",
+                }
+                .into());
+            }
+
+            let empty = self.empty.ok_or(Failure::Invariant {
+                operation: "missing empty label",
+            })?;
+
+            source.event(FitEvent::FitAttempt);
+            Ok(TableAutomaton {
+                empty,
+                nonempty: self.nonempty.unwrap_or(empty),
+            })
+        }
+
+        async fn grid_counterexample(
+            &self,
+            source: &impl Observations<'k, K>,
+            automaton: &TableAutomaton,
+        ) -> Result<Option<Id>> {
+            for word in [vec![], vec![0]] {
+                if source.paid(&word).is_some_and(|label| {
+                    model::Eta::new(&[Role::Internal])
+                        .accepts(automaton, &word)
+                        .unwrap()
+                        != label
+                }) {
+                    return source
+                        .with_arena(|arena| arena.encode(&word, &[Role::Internal]))
+                        .map(Some);
+                }
+            }
+
+            Ok(None)
+        }
+
+        async fn term_counterexample(
+            &self,
+            source: &impl Observations<'k, K>,
+            automaton: &TableAutomaton,
+            term: Id,
+        ) -> Result<Option<Id>> {
+            let word = source.with_arena(|arena| arena.query_word(term, 100))?;
+            let actual = source.query(term).await?;
+            let predicted = model::Eta::new(&[Role::Internal])
+                .accepts(automaton, &word)
+                .unwrap();
+
+            Ok((actual != predicted).then_some(term))
+        }
+
+        async fn refine(
+            &mut self,
+            source: &impl Observations<'k, K>,
+            automaton: &TableAutomaton,
+            term: Id,
+        ) -> Result<()> {
+            let word = source.with_arena(|arena| arena.query_word(term, 100))?;
+            let actual = source.query(term).await?;
+
+            assert_ne!(
+                model::Eta::new(&[Role::Internal])
+                    .accepts(automaton, &word)
+                    .unwrap(),
+                actual
+            );
+
+            if word.is_empty() {
+                self.empty = Some(actual);
+            } else {
+                self.nonempty = Some(actual);
+            }
+
+            self.ready = false;
+            source.event(FitEvent::Refined(RefinementKind::Native));
+            Ok(())
+        }
+
+        fn certificate(&self, _: &impl Observations<'k, K>) -> Result<()> {
+            Ok(())
+        }
+
+        fn enumerate(&self, _: usize) -> Result<EmptyEnumeration> {
+            Ok(EmptyEnumeration)
+        }
+    }
+
+    struct TableFactory;
+
+    impl<'k, K: Kernel + 'k> TreeLearnerFactory<'k, K> for TableFactory {
+        type Automaton = TableAutomaton;
+        type Snapshot = TableLearner;
+        type Certificate = ();
+        type Learner = TableLearner;
+
+        fn restore(&self, snapshot: TableLearner) -> TableLearner {
+            snapshot
+        }
+    }
+
+    fn learn<'k, F: TreeLearnerFactory<'k, ExactKernel>>(
+        factory: F,
+        snapshot: F::Snapshot,
+        source: &TestObservations<'k, ExactKernel>,
+    ) -> F::Automaton {
+        let mut learner = factory.restore(snapshot);
+        let roles = [Role::Internal];
+        let eta = model::Eta::new(&roles);
+
+        for _ in 0..16 {
+            let proposal = run(propose(&mut learner, source, |_| 8)).unwrap();
+            let TreeProposal::Candidate {
+                automaton,
+                counterexample,
+            } = proposal
+            else {
+                panic!("the fixture fits the selected representation allowance");
+            };
+            let mut disagreement = counterexample;
+
+            if disagreement.is_none() {
+                for length in 0..=4 {
+                    let word = vec![0; length];
+                    let term = source
+                        .with_arena(|arena| arena.encode(&word, &roles))
+                        .unwrap();
+                    let actual = run(source.query(term)).unwrap();
+
+                    if eta.accepts(&automaton, &word).unwrap() != actual {
+                        disagreement = Some(term);
+                        break;
+                    }
+                }
+            }
+
+            if let Some(term) = disagreement {
+                run(learner.refine(source, &automaton, term)).unwrap();
+            } else {
+                return automaton;
+            }
+        }
+
+        panic!("the finite fixture should converge within sixteen refinements");
+    }
+
+    #[test]
+    fn the_same_fitting_cycle_selects_linear_or_tabular_learning_with_its_representation() {
+        let kernel = ExactKernel;
+        let linear_source = TestObservations::new(&kernel, |word| word.is_empty());
+        let initial = linear_source
+            .seed(vec![Role::Internal], TermDomain::General, &[])
+            .snapshot();
+        let linear = learn(LinearTreeFactory, initial, &linear_source);
+        let table_source = TestObservations::new(&kernel, |word| word.is_empty());
+        let table = learn(TableFactory, TableLearner::default(), &table_source);
+        let roles = [Role::Internal];
+        let eta = model::Eta::new(&roles);
+
+        for length in 0..=64 {
+            let word = vec![0; length];
+
+            assert_eq!(eta.accepts(&linear, &word).unwrap(), length == 0);
+            assert_eq!(eta.accepts(&table, &word).unwrap(), length == 0);
+        }
+
+        assert!(
+            table_source
+                .take_trace()
+                .iter()
+                .any(|entry| matches!(entry, Trace::Event(FitEvent::Refined(_))))
+        );
+    }
 }

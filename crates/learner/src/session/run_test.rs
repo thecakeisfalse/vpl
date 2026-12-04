@@ -181,7 +181,12 @@ mod rank_recovery_tests {
     fn previously_published_worker_refits_above_phase_ceiling_up_to_representation_cap() {
         for period in [2, 7, 32, 62] {
             let rt = periodic_runtime(period, 1);
-            let mut task = Box::pin(recovery_worker(rt.clone(), 0, 1));
+            let mut task = Box::pin(recovery_worker(
+                rt.clone(),
+                0,
+                1,
+                inference::LinearTreeLearner::from_basis(rt.borrow().slots[0].basis.snapshot()),
+            ));
             let mut cx = Context::from_waker(Waker::noop());
 
             for _ in 0..100_000 {
@@ -216,7 +221,12 @@ mod rank_recovery_tests {
 
         rt.borrow_mut().oracle = Box::new(move |w| w.len() % period == 0);
 
-        let mut task = Box::pin(recovery_worker(rt.clone(), 0, 2));
+        let mut task = Box::pin(recovery_worker(
+            rt.clone(),
+            0,
+            2,
+            inference::LinearTreeLearner::from_basis(rt.borrow().slots[0].basis.snapshot()),
+        ));
         let mut cx = Context::from_waker(Waker::noop());
         let mut refuted = false;
         let mut checked_revision = 0;
@@ -289,7 +299,12 @@ mod rank_recovery_tests {
     #[test]
     fn never_published_exploration_still_returns_a_checked_rank_clause() {
         let rt = periodic_runtime(7, 0);
-        let mut task = Box::pin(recovery_worker(rt.clone(), 0, 4));
+        let mut task = Box::pin(recovery_worker(
+            rt.clone(),
+            0,
+            4,
+            inference::LinearTreeLearner::from_basis(rt.borrow().slots[0].basis.snapshot()),
+        ));
         let mut cx = Context::from_waker(Waker::noop());
         let mut clause = None;
 

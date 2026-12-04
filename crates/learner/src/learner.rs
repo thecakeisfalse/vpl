@@ -1,18 +1,20 @@
 //! Application use cases over injected mathematical, search and solver ports.
 
 use crate::{LearningConfig, LearningResult, Result, session::run};
+use inference::{LinearTreeFactory, LinearTreeLearning};
 use kernel::{Alphabet, Kernel, Word};
 
 /// One configured run with replaceable mathematics, word search and role solving.
-pub struct Learner<'k, K: Kernel> {
+pub struct Learner<'k, K: Kernel, F> {
     kernel: &'k K,
+    tree_learning: F,
     search: Box<dyn crate::CounterexampleSearch>,
     solver: Box<dyn crate::RoleSolver>,
     explorer: Option<Box<dyn crate::Explorer<'k, K> + 'k>>,
     bootstrap: Box<dyn crate::Explorer<'k, K> + 'k>,
 }
 
-impl<'k, K: Kernel> Learner<'k, K> {
+impl<'k, K: Kernel> Learner<'k, K, LinearTreeFactory> {
     /// Inject mathematics, counterexample search, role solving and cold word search.
     /// Returned models borrow this kernel; the oracle is used only during the run.
     pub fn new(
@@ -23,10 +25,29 @@ impl<'k, K: Kernel> Learner<'k, K> {
     ) -> Self {
         Self {
             kernel,
+            tree_learning: LinearTreeFactory,
             search: Box::new(search),
             solver: Box::new(solver),
             explorer: None,
             bootstrap: Box::new(bootstrap),
+        }
+    }
+}
+
+impl<'k, K: Kernel, F: LinearTreeLearning<'k, K>> Learner<'k, K, F> {
+    /// Replace fitting, refinement and checkpoint restoration for the native linear profile.
+    /// The factory's associated types enforce compatibility with the VPA coordinator.
+    pub fn with_tree_learner<G: LinearTreeLearning<'k, K>>(
+        self,
+        tree_learning: G,
+    ) -> Learner<'k, K, G> {
+        Learner {
+            kernel: self.kernel,
+            tree_learning,
+            search: self.search,
+            solver: self.solver,
+            explorer: self.explorer,
+            bootstrap: self.bootstrap,
         }
     }
 
@@ -99,6 +120,7 @@ impl<'k, K: Kernel> Learner<'k, K> {
             oracle,
             run::RunPorts {
                 kernel: self.kernel,
+                tree_learning: &self.tree_learning,
                 role_solver: self.solver.as_mut(),
                 strategy: self.search,
                 explorer: self.explorer,

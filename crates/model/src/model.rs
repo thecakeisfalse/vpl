@@ -129,19 +129,30 @@ impl<'k, K: Kernel> VpaHypothesis<LinearTreeAutomaton<'k, K>> {
 
 impl<A: crate::TreeAutomaton<Error = Error>> VpaHypothesis<A> {
     /// Attach an automaton to the ordered visibility map used to interpret words.
-    /// The caller must supply an automaton for this map's canonical signature.
-    pub fn from_automaton(roles: Vec<Role>, automaton: A) -> Self {
-        Self { roles, automaton }
+    /// The complete constructor alphabet must match the visibility map.
+    ///
+    /// # Errors
+    /// Rejects a tree automaton built for a different visibility signature.
+    pub fn from_automaton(roles: Vec<Role>, automaton: A) -> Result<Self> {
+        let expected = signature(&roles)
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>();
+        let actual = automaton
+            .operations()
+            .collect::<std::collections::BTreeSet<_>>();
+
+        if actual != expected {
+            return Err(Error::InvalidModel {
+                reason: "tree automaton visibility signature differs",
+            });
+        }
+
+        Ok(Self { roles, automaton })
     }
 
     /// The selected tree automaton, retaining its concrete representation.
     pub fn automaton(&self) -> &A {
         &self.automaton
-    }
-
-    /// Consume the word wrapper, returning the selected tree representation.
-    pub fn into_automaton(self) -> A {
-        self.automaton
     }
 
     /// Predict membership after checking the word's alphabet size.

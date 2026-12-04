@@ -15,6 +15,10 @@ impl TreeAutomaton for Tabular {
     type State = Parity;
     type Error = Error;
 
+    fn operations(&self) -> impl Iterator<Item = Op> {
+        [Op::E(0), Op::I(0, 0), Op::U(0)].into_iter()
+    }
+
     fn transition(&self, op: Op, children: &[Parity]) -> Result<Parity, Error> {
         match (op, children) {
             (Op::E(0), []) => Ok(Parity::Even),
@@ -65,12 +69,15 @@ fn one_tree_evaluator_supports_linear_and_tabular_states() {
         assert_eq!(accepts_length(&linear, length).unwrap(), expected);
         assert_eq!(accepts_length(&Tabular, length).unwrap(), expected);
 
-        let word_model = crate::VpaHypothesis::from_automaton(vec![Role::Internal], Tabular);
+        let word_model =
+            crate::VpaHypothesis::from_automaton(vec![Role::Internal], Tabular).unwrap();
         assert_eq!(
             word_model.accepts_indices(&vec![0; length]).unwrap(),
             expected
         );
     }
+
+    assert!(crate::VpaHypothesis::from_automaton(vec![Role::Call], Tabular).is_err());
 
     assert!(matches!(
         linear.transition(Op::E(0), &[0]),

@@ -161,3 +161,49 @@ fn a_custom_finite_solver_learns_hidden_bracket_roles() {
         assert_eq!(model.accepts_indices(word).unwrap(), label, "word {word:?}");
     }
 }
+
+#[test]
+fn a_selected_tree_factory_is_used_by_the_public_vpa_learner() {
+    use std::{cell::Cell, rc::Rc};
+
+    struct RecordingFactory(Rc<Cell<usize>>);
+
+    impl<'k, K: kernel::Kernel + 'k> learner::TreeLearnerFactory<'k, K> for RecordingFactory {
+        type Automaton = model::LinearTreeAutomaton<'k, K>;
+        type Snapshot = inference::Basis;
+        type Certificate = learner::RankCertificate;
+        type Learner = learner::LinearTreeLearner;
+
+        fn restore(&self, snapshot: Self::Snapshot) -> Self::Learner {
+            self.0.set(self.0.get() + 1);
+            learner::LinearTreeLearner::from_basis(snapshot)
+        }
+    }
+
+    let kernel = kernel::ExactKernel;
+    let restores = Rc::new(Cell::new(0));
+    let learner = learner::Learner::new(
+        &kernel,
+        learner::DirectedSearch,
+        ExhaustiveSolver,
+        learner::EnumeratingExplorer,
+    )
+    .with_tree_learner(RecordingFactory(Rc::clone(&restores)));
+
+    let result = learner
+        .learn_indices(1, |word| word.is_empty(), &[], &config())
+        .unwrap();
+    let model = result
+        .model()
+        .unwrap_or_else(|| panic!("{}", result.stop_reason()));
+
+    assert!(restores.get() > 0);
+    assert!(result.model_validation_error().is_none());
+
+    for length in 0..=32 {
+        assert_eq!(
+            model.accepts_indices(&vec![0; length]).unwrap(),
+            length == 0
+        );
+    }
+}

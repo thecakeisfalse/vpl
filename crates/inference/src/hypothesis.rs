@@ -1,26 +1,9 @@
-//! Interpret learner trees through a checked mathematical model.
+//! Immutable VPA publications backed by checked linear tree transitions.
 
-use crate::error::{Error, Failure, Limit};
-use crate::tree::{Arena, Id, Op, Result};
+use crate::tree::{Op, Result};
 use kernel::Kernel;
 use model::{Model, ModelData};
 use std::rc::Rc;
-
-/// Invert packed observation rows using the supplied mathematical backend.
-///
-/// # Errors
-/// Returns singular-matrix or kernel failures; dimension exhaustion remains a local bound.
-pub fn inv(kernel: &impl Kernel, rows: &[u64]) -> Result<Vec<u64>> {
-    kernel
-        .invert(rows)
-        .map_err(|error| match error {
-            kernel::Error::DimensionLimit { .. } => {
-                Failure::Stopped(Limit::KernelLimit { source: error })
-            }
-            other => Failure::Kernel(other),
-        })
-        .map_err(Error::from)
-}
 
 /// A checked candidate together with learner-specific tree interpretation.
 #[derive(Debug)]
@@ -45,6 +28,19 @@ impl<'k, K: Kernel> Hyp<'k, K> {
     pub fn new(kernel: &'k K, data: ModelData) -> Result<Self> {
         Ok(Self {
             model: Rc::new(Model::new(kernel, data)?),
+        })
+    }
+
+    /// Attach checked tree transitions to the visibility map used by this worker.
+    /// Rejects a fitter that returned transitions for a different map.
+    pub fn from_automaton(
+        roles: Vec<kernel::Role>,
+        automaton: model::LinearTreeAutomaton<'k, K>,
+    ) -> Result<Self> {
+        let model = model::VpaHypothesis::from_automaton(roles, automaton)?;
+
+        Ok(Self {
+            model: Rc::new(model),
         })
     }
 
@@ -80,31 +76,5 @@ impl<'k, K: Kernel> Hyp<'k, K> {
         self.model
             .accepts_indices(word)
             .expect("learner words use the validated alphabet")
-    }
-
-    /// Interpret a well-sorted arena term in this candidate representation.
-    ///
-    /// # Panics
-    /// The term must be a valid handle from the supplied arena.
-    pub fn vector(&self, a: &Arena, t: Id) -> u64 {
-        a.fold(t, 0, |op, kids| {
-            self.apply(
-                op,
-                kids.first().copied().unwrap_or(0),
-                kids.get(1).copied().unwrap_or(0),
-            )
-        })
-    }
-
-    /// Interpret a full-word term, returning false for other output sorts.
-    ///
-    /// # Panics
-    /// The term must be a valid handle from the supplied arena.
-    pub fn value(&self, a: &Arena, t: Id) -> bool {
-        a.sort(t) == Some(1)
-            && self
-                .model
-                .kernel()
-                .dot(self.vector(a, t), self.model.final_vector())
     }
 }

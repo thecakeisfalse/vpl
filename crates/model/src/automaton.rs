@@ -81,6 +81,11 @@ impl Vpa {
         self.accepting.len()
     }
 
+    /// Number of symbols in the original ordered alphabet.
+    pub fn alphabet_size(&self) -> usize {
+        self.roles.len()
+    }
+
     /// Inferred partition in the original alphabet order.
     pub fn roles(&self) -> &[Role] {
         &self.roles
@@ -106,13 +111,16 @@ impl Vpa {
 
     /// Evaluate an encoded word using only concrete states and stack symbols.
     pub fn accepts(&self, word: &Word) -> Result<bool> {
-        word.check_alphabet(self.roles.len())?;
+        word.check_alphabet(self.alphabet_size())?;
         self.accepts_indices(word.as_indices())
     }
 
     /// Validate raw symbol indices and simulate the exported automaton.
     pub fn accepts_indices(&self, word: &[usize]) -> Result<bool> {
-        if let Some(position) = word.iter().position(|&symbol| symbol >= self.roles.len()) {
+        if let Some(position) = word
+            .iter()
+            .position(|&symbol| symbol >= self.alphabet_size())
+        {
             return Err(kernel::Error::UnknownSymbol { position }.into());
         }
 
@@ -144,11 +152,11 @@ impl Vpa {
     }
 }
 
-impl<K: Kernel> Model<'_, K> {
-    /// Expand into an ordinary deterministic VPA, equivalent to this hypothesis.
+impl Vpa {
+    /// Expand the supplied hypothesis into an equivalent ordinary deterministic VPA.
     /// The explicit state space can be exponential; limits bound the complete export.
-    pub fn to_vpa(&self, limits: crate::ExportLimits) -> Result<crate::Vpa> {
-        crate::automaton::expand(self, limits).map_err(Error::Export)
+    pub fn from_model<K: Kernel>(model: &Model<'_, K>, limits: ExportLimits) -> Result<Self> {
+        expand(model, limits).map_err(Error::Export)
     }
 }
 

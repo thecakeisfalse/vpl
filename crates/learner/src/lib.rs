@@ -21,6 +21,9 @@ pub use defaults::{learn, learn_indices};
 pub use error::{Error, Result};
 pub use inference::Limit as InferenceLimit;
 pub use inference::RankCertificate;
+pub use inference::{
+    LinearTreeFactory, LinearTreeLearner, LinearTreeLearning, TreeLearner, TreeLearnerFactory,
+};
 pub use learner::Learner;
 pub use run_error::{RunError, StopReason, Termination};
 pub use session::Stats as LearningStats;

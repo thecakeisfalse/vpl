@@ -1,9 +1,8 @@
 //! Real labelled minors, symbolic transfer guards and new-worker bases.
 
-use crate::error::{Failure, Limit};
+use crate::error::{Error, Failure, Limit};
 use crate::{
     Basis, RankCertificate, TermDomain,
-    hypothesis::inv,
     roles::{
         GuardedDimension, RoleBound, RoleGuard as Guard, SelectedDimension, select_dimensions,
         within_rank,
@@ -320,10 +319,13 @@ impl<'k, K: Kernel> Database<'k, K> {
                 cs.push((u, v));
             }
 
-            inv(self.kernel, &matrix).map_err(|source| Failure::InvariantContext {
-                operation: "invalid rank certificate",
-                source: source.into(),
-            })?;
+            self.kernel
+                .invert(&matrix)
+                .map_err(Error::from_inversion)
+                .map_err(|source| Failure::InvariantContext {
+                    operation: "invalid rank certificate",
+                    source: source.into(),
+                })?;
 
             for (i, x) in xs.iter().enumerate() {
                 for (j, (u, v)) in cs.iter().enumerate() {

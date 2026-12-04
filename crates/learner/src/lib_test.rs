@@ -720,7 +720,7 @@ impl<'k> learner::ExplorationSession<'k, kernel::ExactKernel> for ColdSession {
 fn cold_learner(
     words: Vec<Vec<usize>>,
     starts: std::rc::Rc<std::cell::Cell<usize>>,
-) -> learner::Learner<'static, kernel::ExactKernel> {
+) -> learner::Learner<'static, kernel::ExactKernel, inference::LinearTreeFactory> {
     learner::Learner::new(
         &kernel::ExactKernel,
         learner::DirectedSearch,

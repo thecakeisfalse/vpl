@@ -164,16 +164,15 @@ impl<'k, K: Kernel> LinearTreeAutomaton<'k, K> {
             _ => unreachable!(),
         }
     }
-
-    /// Serialize the checked tree-transition representation.
-    pub fn to_json(&self) -> String {
-        serde_json::to_string(self).expect("linear tree automaton fields are serializable")
-    }
 }
 
 impl<K: Kernel> TreeAutomaton for LinearTreeAutomaton<'_, K> {
     type State = u64;
     type Error = Error;
+
+    fn operations(&self) -> impl Iterator<Item = Op> {
+        self.data.tables.keys().copied()
+    }
 
     fn transition(&self, operation: Op, children: &[u64]) -> Result<u64> {
         if children.len() != operation.arity() {

@@ -187,6 +187,15 @@ pub(crate) enum Failure {
 }
 
 impl Error {
+    pub(crate) fn from_inversion(source: kernel::Error) -> Self {
+        match source {
+            kernel::Error::DimensionLimit { .. } => {
+                Failure::Stopped(Limit::KernelLimit { source }).into()
+            }
+            other => Failure::Kernel(other).into(),
+        }
+    }
+
     /// Preserve a caller failure without interpreting its stop policy.
     pub fn callback(source: impl error::Error + Send + Sync + 'static) -> Self {
         Self {

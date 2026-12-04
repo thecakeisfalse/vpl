@@ -78,9 +78,11 @@ impl<S: Debug> Display for Dot<'_, S> {
 }
 
 pub(crate) fn dot<S: Debug>(vpa: &Vpa, alphabet: &Alphabet<S>) -> Result<String> {
-    if vpa.roles().len() != alphabet.len() {
+    let expected = vpa.alphabet_size();
+
+    if expected != alphabet.len() {
         return Err(kernel::Error::AlphabetMismatch {
-            expected: vpa.roles().len(),
+            expected,
             actual: alphabet.len(),
         }
         .into());

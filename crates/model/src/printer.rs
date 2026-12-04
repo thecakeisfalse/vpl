@@ -1,6 +1,6 @@
 //! Replaceable presentation of a learned model and its original alphabet.
 
-use crate::{ExportLimits, Model, Result, Vpa};
+use crate::{ExportLimits, Model, Vpa};
 use kernel::{Alphabet, Kernel};
 
 /// A custom printer may use either the linear model or its concrete VPA export.
@@ -36,7 +36,7 @@ impl<S: std::fmt::Debug, K: Kernel> ModelPrinter<S, K> for DotPrinter {
             .into());
         }
 
-        self.print_vpa(&model.to_vpa(self.limits)?, alphabet)
+        self.print_vpa(&Vpa::from_model(model, self.limits)?, alphabet)
     }
 }
 
@@ -49,22 +49,5 @@ impl DotPrinter {
         alphabet: &Alphabet<S>,
     ) -> crate::Result<String> {
         crate::automaton_display::dot(automaton, alphabet)
-    }
-}
-
-impl<K: Kernel> Model<'_, K> {
-    /// Render through the default DOT printer with bounded concrete expansion.
-    /// The original alphabet order is required.
-    pub fn display<S: std::fmt::Debug>(&self, alphabet: &Alphabet<S>) -> Result<String> {
-        self.print_with(alphabet, &crate::DotPrinter::default())
-    }
-
-    /// Use a custom printer, preserving its own output error type.
-    pub fn print_with<S, P: crate::ModelPrinter<S, K> + ?Sized>(
-        &self,
-        alphabet: &Alphabet<S>,
-        printer: &P,
-    ) -> std::result::Result<String, P::Error> {
-        printer.print(self, alphabet)
     }
 }

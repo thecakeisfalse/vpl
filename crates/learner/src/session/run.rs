@@ -28,7 +28,7 @@ use inference::RoleSolver;
 use inference::hypothesis::Hyp;
 use inference::rank_certificates::{Database, Transfer, TransferredBasis};
 use inference::tree::{Arena, Id, Op};
-use inference::{Basis, RankCertificate, TermDomain};
+use inference::{Basis, LinearTreeLearning, RankCertificate, TermDomain};
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},
@@ -234,19 +234,20 @@ pub(crate) struct RunInput<'a> {
     pub seeds: &'a [Vec<usize>],
 }
 
-pub(crate) struct RunPorts<'s, 'k, K: Kernel> {
+pub(crate) struct RunPorts<'s, 'k, K: Kernel, F> {
     pub kernel: &'k K,
+    pub tree_learning: &'s F,
     pub role_solver: &'s mut dyn RoleSolver,
     pub strategy: Box<dyn crate::CounterexampleSearch>,
     pub explorer: Option<Box<dyn crate::Explorer<'k, K> + 'k>>,
     pub bootstrap: Box<dyn crate::Explorer<'k, K> + 'k>,
 }
 
-fn run_recovery<'o, 'k: 'o, K: Kernel>(
+fn run_recovery<'o, 'k: 'o, K: Kernel, F: LinearTreeLearning<'k, K>>(
     input: RunInput<'_>,
     oracle: impl FnMut(&[usize]) -> bool + 'o,
     report: &mut SeedReport,
-    ports: RunPorts<'_, 'k, K>,
+    ports: RunPorts<'_, 'k, K, F>,
 ) -> Outcome<'k, K> {
     let RunInput {
         alphabet,
@@ -256,6 +257,7 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
     } = input;
     let RunPorts {
         kernel: backend,
+        tree_learning,
         role_solver,
         strategy,
         explorer,
@@ -810,10 +812,12 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
                     };
 
                     state.visited.insert(theta);
+                    let checkpoint = rt.borrow().slots[id].basis.snapshot();
+                    let tree_learner = tree_learning.restore(checkpoint);
                     let started = tasks.start(
                         &mut rt.borrow_mut().slots,
                         id,
-                        Box::pin(recovery_worker(rt.clone(), id, state.d)),
+                        Box::pin(recovery_worker(rt.clone(), id, state.d, tree_learner)),
                     );
 
                     if let Err(error) = started {
@@ -1147,10 +1151,10 @@ fn run_recovery<'o, 'k: 'o, K: Kernel>(
     }
 }
 
-pub(crate) fn learn_recovery_with<'o, 'k: 'o, K: Kernel>(
+pub(crate) fn learn_recovery_with<'o, 'k: 'o, K: Kernel, F: LinearTreeLearning<'k, K>>(
     input: RunInput<'_>,
     oracle: impl FnMut(&[usize]) -> bool + 'o,
-    ports: RunPorts<'_, 'k, K>,
+    ports: RunPorts<'_, 'k, K, F>,
 ) -> SeededOutcome<'k, K> {
     let mut report = SeedReport {
         supplied_words: input.seeds.len(),

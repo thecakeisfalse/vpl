@@ -37,7 +37,8 @@ impl Default for Limits {
     }
 }
 
-pub(crate) fn learner() -> crate::Learner<'static, kernel::ExactKernel> {
+pub(crate) fn learner() -> crate::Learner<'static, kernel::ExactKernel, inference::LinearTreeFactory>
+{
     crate::Learner::new(
         &kernel::ExactKernel,
         crate::DirectedSearch,
@@ -85,6 +86,7 @@ pub(crate) fn learn_recovery<'a>(
         oracle,
         crate::session::run::RunPorts {
             kernel: &kernel::ExactKernel,
+            tree_learning: &inference::LinearTreeFactory,
             role_solver: &mut role_solver(),
             strategy: Box::new(crate::DirectedSearch),
             explorer: None,
