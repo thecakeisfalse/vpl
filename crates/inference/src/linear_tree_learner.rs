@@ -1,10 +1,10 @@
 //! GF(2) fitting, refinement and rank evidence for a fixed visibility partition.
 
 use crate::error::{Error, Failure, Limit};
-use crate::tree::{Id, Op, Result, signature, wm_op};
+use crate::tree::{Id, Op, signature, wm_op};
 use crate::{
     Basis, Enumeration, FitEvent, Observations, RankCertificate, RecoveryAdapter, RefinementKind,
-    TermDomain, TreeLearner, TreeLearnerFactory, VpaTreeLearning,
+    Result, TermDomain, TreeLearner, TreeLearnerFactory, VpaTreeLearning,
 };
 use kernel::{Kernel, MAX_DIMENSION, Role};
 use model::{LinearTreeAutomaton, TreeAutomaton};

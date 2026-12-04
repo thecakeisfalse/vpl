@@ -2,12 +2,12 @@
 
 use crate::error::{Error, Failure, Limit};
 use crate::{
-    Basis, TermDomain,
+    Basis, Result, TermDomain,
     roles::{
         GuardedDimension, RoleBound, RoleGuard as Guard, SelectedDimension, select_dimensions,
         within_rank,
     },
-    tree::{Arena, Op, Result},
+    tree::{Arena, Op},
 };
 use kernel::{Kernel, MAX_DIMENSION, Role};
 use std::{

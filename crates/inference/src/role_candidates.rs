@@ -6,7 +6,6 @@
 //! for a balanced visibility proposal, not identification of the true roles.
 //! No target labels, grammar, corpus, or symbol-specific constants are used.
 
-use crate::local_model::BracketHint;
 use kernel::{Kernel, Role};
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -44,6 +43,17 @@ const ANALYSIS_WORK: usize = 24_000_000;
 const BEAM: usize = 24;
 const MAX_CANDIDATES: usize = 32;
 const INTERVAL_SAMPLES: usize = 32;
+
+/// A nesting pair proposed from paid membership controls.
+#[derive(Clone, Debug)]
+pub struct BracketHint {
+    /// Proposed call symbol from observed nesting.
+    pub call: usize,
+    /// Proposed return symbol paired with the call.
+    pub return_: usize,
+    /// Two nested duplications passed and both single-sided insertions failed.
+    pub confirmed_controls: bool,
+}
 
 #[derive(Clone)]
 struct Group {

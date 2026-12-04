@@ -15,7 +15,7 @@ mod term_enumeration;
 pub mod tree;
 mod tree_learner;
 
-pub use error::{Error, Limit};
+pub use error::{Error, Limit, Result};
 pub use roles::{RoleBound, RoleGuard, RoleProblem, RoleSolver, SolveOutcome, SolverError};
 
 pub use basis::{Basis, TermDomain};

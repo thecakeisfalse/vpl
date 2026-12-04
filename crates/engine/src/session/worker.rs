@@ -5,10 +5,10 @@ use crate::session::scheduling::recovery_slot_ceiling;
 use crate::session::{Shared, mq, tick};
 use inference::Limit as InferenceLimit;
 use inference::hypothesis::TreeHypothesis;
-use inference::tree::{Arena, Id, Result as InferenceResult};
+use inference::tree::{Arena, Id};
 use inference::{
-    Basis, EnumerationStep, FitEvent, FitLimits, RankCertificate, RefinementKind, TermEnumeration,
-    TreeLearner, TreeProposal,
+    Basis, EnumerationStep, FitEvent, FitLimits, RankCertificate, RefinementKind,
+    Result as InferenceResult, TermEnumeration, TreeLearner, TreeProposal,
 };
 use kernel::Kernel;
 use model::TreeAutomaton;

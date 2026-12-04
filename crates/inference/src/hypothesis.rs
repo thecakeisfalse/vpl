@@ -1,6 +1,7 @@
 //! Immutable VPA publications independent of tree-state representation.
 
-use crate::tree::{Op, Result};
+use crate::Result;
+use crate::tree::Op;
 use kernel::Kernel;
 use model::{LinearTreeAutomaton, Model, ModelData, TreeAutomaton, VpaHypothesis};
 use std::rc::Rc;

@@ -63,69 +63,38 @@ type Context = (Word, Word);
 type Row = Vec<bool>;
 
 struct Term {
-    s: usize,
+    module: usize,
     op: Op,
     kids: Vec<usize>,
     literal: Option<Word>,
     state: u64,
 }
 
-fn term_tree(roles: &[Role], w: &[usize]) -> Option<(Vec<Term>, usize)> {
-    fn add(nodes: &mut Vec<Term>, s: usize, op: Op, kids: Vec<usize>) -> usize {
-        let id = nodes.len();
-
-        nodes.push(Term {
-            s,
-            op,
-            kids,
-            literal: None,
-            state: 0,
-        });
-        id
-    }
-
+fn term_tree(roles: &[Role], word: &[usize]) -> Option<(Vec<Term>, usize)> {
     let mut nodes = vec![];
-    let mut s = 0;
-    let mut current = add(&mut nodes, 0, Op::Empty { module: 0 }, vec![]);
-    let mut stack = vec![];
+    let root = model::Eta::new(roles)
+        .fold(word, |operation, children: &[usize]| {
+            let module = match operation {
+                Op::Empty { module }
+                | Op::Internal { module, .. }
+                | Op::MatchedCall { module, .. } => module,
+                Op::Finish { module: 0 } => return Ok(children[0]),
+                _ => return Err(Error::from(Limit::TableRolesRefutedByPositive)),
+            };
+            let id = nodes.len();
 
-    for &a in w {
-        match roles[a] {
-            Role::Internal => {
-                current = add(
-                    &mut nodes,
-                    s,
-                    Op::Internal {
-                        module: s,
-                        symbol: a,
-                    },
-                    vec![current],
-                )
-            }
-            Role::Call => {
-                stack.push((s, current, a));
-                s = a + 1;
-                current = add(&mut nodes, s, Op::Empty { module: s }, vec![]);
-            }
-            Role::Return => {
-                let (parent, prefix, c) = stack.pop()?;
+            nodes.push(Term {
+                module,
+                op: operation,
+                kids: children.to_vec(),
+                literal: None,
+                state: 0,
+            });
+            Ok(id)
+        })
+        .ok()?;
 
-                current = add(
-                    &mut nodes,
-                    parent,
-                    Op::MatchedCall {
-                        module: parent,
-                        call: c,
-                        return_symbol: a,
-                    },
-                    vec![prefix, current],
-                );
-                s = parent;
-            }
-        }
-    }
-
-    stack.is_empty().then_some((nodes, current))
+    Some((nodes, root))
 }
 
 fn render(nodes: &[Term], id: usize, hole: Option<usize>, out: &mut Vec<Option<usize>>) {
@@ -543,7 +512,7 @@ impl<'k, K: Kernel, F: FnMut(&[usize]) -> Result<bool, Error>> Table<'k, K, F> {
 
             if state == 0 {
                 if current_label {
-                    let candidate = (nodes[id].s, term, context, None);
+                    let candidate = (nodes[id].module, term, context, None);
 
                     if best.as_ref().is_none_or(|b| {
                         candidate.2.0.len() + candidate.2.1.len() < b.2.0.len() + b.2.1.len()
@@ -559,7 +528,7 @@ impl<'k, K: Kernel, F: FnMut(&[usize]) -> Result<bool, Error>> Table<'k, K, F> {
                 return Err(Failure::TableNonDeterministicExport.into());
             }
 
-            let rep = reps[nodes[id].s]
+            let rep = reps[nodes[id].module]
                 .get(state.trailing_zeros() as usize)
                 .ok_or(Failure::TableBadRepresentative)?
                 .1
@@ -568,7 +537,7 @@ impl<'k, K: Kernel, F: FnMut(&[usize]) -> Result<bool, Error>> Table<'k, K, F> {
             let next_label = self.oracle.ask(joined(&context.0, &rep, &context.1))?;
 
             if next_label != current_label {
-                let candidate = (nodes[id].s, term, context, Some(rep.clone()));
+                let candidate = (nodes[id].module, term, context, Some(rep.clone()));
                 if best.as_ref().is_none_or(|b| {
                     candidate.2.0.len() + candidate.2.1.len() < b.2.0.len() + b.2.1.len()
                 }) {

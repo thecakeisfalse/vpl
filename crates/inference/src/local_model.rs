@@ -9,6 +9,7 @@
 //! balanced syntax not exposed by symbol-pair pumping can escape this family.
 
 use crate::error::{Error, Failure, Limit};
+use crate::role_candidates::BracketHint;
 use crate::tree::{Op, signature};
 use crate::{hypothesis::Hyp, membership::MembershipCache};
 use kernel::{Kernel, MAX_DIMENSION, Role};
@@ -41,17 +42,6 @@ const MAX_ANCHOR_WORK: usize = 120_000;
 const MAX_MODELS: usize = 12;
 const MAX_TENSOR_CELLS: usize = 2_000_000;
 const VALIDATION_ROUNDS: usize = 256;
-
-/// A nesting pair proposed from paid membership controls.
-#[derive(Clone, Debug)]
-pub struct BracketHint {
-    /// Proposed call symbol from observed nesting.
-    pub call: usize,
-    /// Proposed return symbol paired with the call.
-    pub return_: usize,
-    /// Two nested duplications passed and both single-sided insertions failed.
-    pub confirmed_controls: bool,
-}
 
 /// Bounded local-family candidates admitted against actual observed labels.
 #[derive(Debug)]

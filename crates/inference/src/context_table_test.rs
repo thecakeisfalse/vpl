@@ -277,3 +277,98 @@ fn fit(
 ) -> Result<FitResult<'static, kernel::ExactKernel>, Error> {
     fit_with_kernel(roles, paid, probe, row_cache, &kernel::ExactKernel)
 }
+
+#[test]
+fn counterexample_trees_preserve_prefix_order_and_module_entries() -> Result<(), Error> {
+    let roles = [Role::Call, Role::Return, Role::Internal];
+    let word = [0, 2, 0, 1, 1, 2];
+    let (nodes, root) = term_tree(&roles, &word).ok_or(Failure::Invariant {
+        operation: "balanced fixture tree",
+    })?;
+    let structure: Vec<_> = nodes
+        .iter()
+        .map(|node| (node.module, node.op, node.kids.as_slice()))
+        .collect();
+
+    assert_eq!(
+        structure,
+        [
+            (0, Op::Empty { module: 0 }, &[][..]),
+            (1, Op::Empty { module: 1 }, &[][..]),
+            (
+                1,
+                Op::Internal {
+                    module: 1,
+                    symbol: 2
+                },
+                &[1][..],
+            ),
+            (1, Op::Empty { module: 1 }, &[][..]),
+            (
+                1,
+                Op::MatchedCall {
+                    module: 1,
+                    call: 0,
+                    return_symbol: 1
+                },
+                &[2, 3][..],
+            ),
+            (
+                0,
+                Op::MatchedCall {
+                    module: 0,
+                    call: 0,
+                    return_symbol: 1
+                },
+                &[0, 4][..],
+            ),
+            (
+                0,
+                Op::Internal {
+                    module: 0,
+                    symbol: 2
+                },
+                &[5][..],
+            ),
+        ],
+    );
+    assert_eq!(root, 6);
+    Ok(())
+}
+
+#[test]
+fn counterexample_trees_admit_exactly_balanced_words_and_preserve_every_hole() {
+    for first in Role::ALL {
+        for second in Role::ALL {
+            let roles = [first, second];
+
+            enumerate(2, 5, |word| {
+                let tree = term_tree(&roles, word);
+
+                assert_eq!(
+                    tree.is_some(),
+                    kernel::ExactKernel.balanced(word, &roles),
+                    "roles: {roles:?}, word: {word:?}",
+                );
+
+                let Some((nodes, root)) = tree else { return };
+                let mut raw = vec![];
+
+                render(&nodes, root, None, &mut raw);
+                assert_eq!(raw, word.iter().copied().map(Some).collect::<Vec<_>>());
+
+                for id in 0..nodes.len() {
+                    let mut context = vec![];
+
+                    render(&nodes, root, Some(id), &mut context);
+                    assert_eq!(
+                        context.iter().filter(|symbol| symbol.is_none()).count(),
+                        1,
+                        "roles: {roles:?}, word: {word:?}, node: {id}",
+                    );
+                    assert!(nodes[id].kids.iter().all(|&child| child < id));
+                }
+            });
+        }
+    }
+}

@@ -1,12 +1,12 @@
 //! Interned typed terms, context construction and checked word decoding.
 
+use crate::Result;
 use crate::error::{Error, Failure, Limit};
 use kernel::Role;
 use std::collections::{BTreeMap, BTreeSet};
+
 /// Arena-local handle; only handles returned by the same arena may be supplied.
 pub type Id = usize;
-/// A typed term or inference operation result.
-pub type Result<T> = std::result::Result<T, Error>;
 
 struct StreamState {
     s: usize,

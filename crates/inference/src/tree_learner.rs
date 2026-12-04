@@ -1,7 +1,7 @@
 //! Replaceable fixed-role tree learning over paid observations.
 
-use crate::tree::{Arena, Id, Result};
-use crate::{Basis, RankCertificate};
+use crate::tree::{Arena, Id};
+use crate::{Basis, RankCertificate, Result};
 use kernel::Kernel;
 use model::TreeAutomaton;
 use std::future::Future;

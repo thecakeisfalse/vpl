@@ -1,5 +1,8 @@
 use std::{error, fmt, sync::Arc};
 
+/// A mathematical input, resource, invariant or original observation failure.
+pub type Result<T> = std::result::Result<T, Error>;
+
 /// A bounded mathematical operation stopped before producing a complete result.
 #[derive(Clone, Debug, thiserror::Error)]
 pub enum Limit {

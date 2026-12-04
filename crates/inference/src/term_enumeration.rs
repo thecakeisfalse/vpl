@@ -1,8 +1,8 @@
 //! Bounded lazy enumeration of constructor shapes and representative assignments.
 
 use crate::error::{Error, Failure, Limit};
-use crate::tree::{Arena, Id, Op, Result};
-use crate::{EnumerationStep, TermEnumeration};
+use crate::tree::{Arena, Id, Op};
+use crate::{EnumerationStep, Result, TermEnumeration};
 use kernel::MAX_DIMENSION;
 
 #[derive(Clone, Debug)]
