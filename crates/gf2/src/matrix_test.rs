@@ -78,7 +78,7 @@ fn rectangular_orientations_views_and_empty_shapes_are_preserved() -> Result<()>
                     .map(|row| (code >> (row * columns)) & mask(columns))
                     .collect::<Vec<_>>();
                 let matrix = Matrix::from_packed_rows(columns, packed.iter().copied())?;
-                let view = MatrixView::from_packed_rows(columns, &packed)?;
+                let view = MatrixView::from_packed_slice(columns, &packed)?;
                 let transposed = matrix.transpose();
 
                 assert_eq!(matrix.shape(), (rows, columns));
@@ -147,7 +147,7 @@ fn invalid_shapes_and_operands_return_typed_errors() -> Result<()> {
         Err(Error::DimensionLimit { actual: 65 })
     );
     assert_eq!(
-        MatrixView::from_packed_rows(3, &[8]),
+        MatrixView::from_packed_slice(3, &[8]),
         Err(Error::NonzeroPadding { dimension: 3 })
     );
     assert!(Matrix::from_rows(2, [Vector::zeros(3)?]).is_err());
@@ -193,6 +193,28 @@ fn rectangular_products_match_independent_cell_arithmetic() -> Result<()> {
     assert_eq!(changed, before);
     changed.set(1, 3, true)?;
     assert_eq!(changed.get(1, 3), Some(true));
+    Ok(())
+}
+
+#[test]
+fn borrowed_storage_and_explicit_owned_copies_preserve_the_same_operations() -> Result<()> {
+    let matrix = Matrix::from_packed_rows(3, [0b011, 0b110, 0b100])?;
+    let view: Matrix<&[u64]> = matrix.as_view();
+    let mut owned = view.to_owned();
+    let vector = Vector::from_bits(3, 0b101)?;
+
+    assert_eq!(view.left_mul(vector)?, matrix.left_mul(vector)?);
+    assert_eq!(view.inverse()?, matrix.inverse()?);
+    assert_eq!(view.transpose(), matrix.transpose());
+    assert_eq!(view.rank(), matrix.rank());
+    assert_eq!(view.to_string(), matrix.to_string());
+    assert_eq!(owned, matrix);
+
+    owned.set(0, 0, false)?;
+
+    assert_eq!(owned.get(0, 0), Some(false));
+    assert_eq!(view.get(0, 0), Some(true));
+    assert_eq!(matrix.get(0, 0), Some(true));
     Ok(())
 }
 

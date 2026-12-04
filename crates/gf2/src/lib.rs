@@ -4,6 +4,8 @@
 //! Vectors and matrix dimensions range from zero to 64. Coordinate zero is the
 //! least significant packed bit. Every constructor checks its shape and padding;
 //! incompatible operations return an [`Error`] instead of silently truncating data.
+//! [`MatrixView`] is the same [`Matrix`] type with borrowed slice storage; read-only
+//! operations are implemented once for both forms.
 //! Row-vector multiplication is [`Matrix::left_mul`]; column-vector multiplication
 //! is [`Matrix::mul_vector`]. Gaussian elimination produces reduced row echelon form.
 //!

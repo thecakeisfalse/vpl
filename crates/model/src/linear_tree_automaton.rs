@@ -185,7 +185,7 @@ impl<'k, K: Kernel> LinearTreeAutomaton<'k, K> {
     fn apply_linear(&self, coefficients: u64, columns: usize, rows: &[u64]) -> u64 {
         let vector = gf2::Vector::from_bits(rows.len(), coefficients)
             .expect("checked operands fit the operation's input sort");
-        let matrix = gf2::MatrixView::from_packed_rows(columns, rows)
+        let matrix = gf2::MatrixView::from_packed_slice(columns, rows)
             .expect("checked tables fit their output sort");
 
         self.kernel

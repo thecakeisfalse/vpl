@@ -2,18 +2,25 @@ use crate::vector::{check_dimension, check_length, mask};
 use crate::{Error, Result, Vector};
 use std::fmt;
 
-/// An owned row-packed binary matrix with checked dimensions up to 64 by 64.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct Matrix {
+/// A checked row-packed binary matrix with dimensions up to 64 by 64.
+/// The default storage owns its coefficients; [`MatrixView`] borrows a slice.
+/// All read-only operations share the same implementation for either storage.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Matrix<S = Vec<u64>> {
     columns: usize,
-    rows: Vec<u64>,
+    rows: S,
 }
 
-/// A checked, immutable matrix view; copying it never copies its coefficients.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct MatrixView<'a> {
-    columns: usize,
-    rows: &'a [u64],
+/// An immutable borrowed matrix; copying the view never copies coefficients.
+pub type MatrixView<'a> = Matrix<&'a [u64]>;
+
+impl Default for Matrix {
+    fn default() -> Self {
+        Self {
+            columns: 0,
+            rows: Vec::new(),
+        }
+    }
 }
 
 impl Matrix {
@@ -77,34 +84,6 @@ impl Matrix {
         Self::from_packed_rows(dimension, (0..dimension).map(|index| 1u64 << index))
     }
 
-    /// Borrow the checked matrix without copying coefficients.
-    pub fn as_view(&self) -> MatrixView<'_> {
-        MatrixView {
-            columns: self.columns,
-            rows: &self.rows,
-        }
-    }
-
-    /// Matrix shape as (rows, columns).
-    pub fn shape(&self) -> (usize, usize) {
-        self.as_view().shape()
-    }
-
-    /// Iterate over copied row vectors without allocating.
-    pub fn rows(&self) -> impl ExactSizeIterator<Item = Vector> + DoubleEndedIterator + '_ {
-        self.as_view().rows()
-    }
-
-    /// Read one row, returning None outside the matrix.
-    pub fn row(&self, index: usize) -> Option<Vector> {
-        self.as_view().row(index)
-    }
-
-    /// Read one coefficient, returning None outside either matrix axis.
-    pub fn get(&self, row: usize, column: usize) -> Option<bool> {
-        self.as_view().get(row, column)
-    }
-
     /// Set one coefficient without changing the matrix shape.
     ///
     /// # Errors
@@ -125,62 +104,19 @@ impl Matrix {
         Ok(())
     }
 
-    /// Multiply a row vector by this matrix: x A.
-    ///
-    /// # Errors
-    /// Rejects a vector whose length differs from the number of rows.
-    pub fn left_mul(&self, vector: Vector) -> Result<Vector> {
-        self.as_view().left_mul(vector)
-    }
-
-    /// Multiply this matrix by a column vector: A x.
-    ///
-    /// # Errors
-    /// Rejects a vector whose length differs from the number of columns.
-    pub fn mul_vector(&self, vector: Vector) -> Result<Vector> {
-        self.as_view().mul_vector(vector)
-    }
-
-    /// Multiply matrices over GF(2), preserving left-to-right orientation.
-    ///
-    /// # Errors
-    /// Rejects incompatible inner dimensions.
-    pub fn mul_matrix(&self, other: MatrixView<'_>) -> Result<Self> {
-        self.as_view().mul_matrix(other)
-    }
-
-    /// Return the transpose without changing this matrix.
-    pub fn transpose(&self) -> Self {
-        self.as_view().transpose()
-    }
-
     /// Reduce in place to reduced row echelon form and return pivot columns.
     /// Gaussian elimination uses only row swaps and XORs over GF(2).
     pub fn row_reduce(&mut self) -> Vec<usize> {
         eliminate(&mut self.rows, self.columns, None)
     }
-
-    /// Compute rank without modifying this matrix.
-    pub fn rank(&self) -> usize {
-        let mut reduced = self.clone();
-        reduced.row_reduce().len()
-    }
-
-    /// Compute the inverse using Gaussian elimination, including the empty identity.
-    ///
-    /// # Errors
-    /// Rejects rectangular or singular matrices.
-    pub fn inverse(&self) -> Result<Self> {
-        self.as_view().inverse()
-    }
 }
 
-impl<'a> MatrixView<'a> {
+impl<'a> Matrix<&'a [u64]> {
     /// Validate and borrow row-packed storage without allocating.
     ///
     /// # Errors
     /// Rejects unsupported dimensions or nonzero padding in any row.
-    pub fn from_packed_rows(columns: usize, rows: &'a [u64]) -> Result<Self> {
+    pub fn from_packed_slice(columns: usize, rows: &'a [u64]) -> Result<Self> {
         check_dimension(rows.len())?;
         check_dimension(columns)?;
 
@@ -190,30 +126,54 @@ impl<'a> MatrixView<'a> {
 
         Ok(Self { columns, rows })
     }
+}
+
+impl<S: AsRef<[u64]>> Matrix<S> {
+    /// Borrow the checked matrix without copying coefficients.
+    pub fn as_view(&self) -> MatrixView<'_> {
+        Matrix {
+            columns: self.columns,
+            rows: self.rows.as_ref(),
+        }
+    }
+
+    /// Copy the coefficients into an independently owned matrix.
+    pub fn to_owned(&self) -> Matrix {
+        Matrix {
+            columns: self.columns,
+            rows: self.rows.as_ref().to_vec(),
+        }
+    }
+
+    /// Compute rank without modifying this matrix or its borrowed storage.
+    pub fn rank(&self) -> usize {
+        let mut reduced = self.to_owned();
+        reduced.row_reduce().len()
+    }
 
     /// Matrix shape as (rows, columns).
-    pub fn shape(self) -> (usize, usize) {
-        (self.rows.len(), self.columns)
+    pub fn shape(&self) -> (usize, usize) {
+        (self.rows.as_ref().len(), self.columns)
     }
 
     /// Iterate over copied row vectors without allocating.
-    pub fn rows(self) -> impl ExactSizeIterator<Item = Vector> + DoubleEndedIterator + 'a {
-        self.rows.iter().map(move |&bits| Vector {
+    pub fn rows(&self) -> impl ExactSizeIterator<Item = Vector> + DoubleEndedIterator + '_ {
+        self.rows.as_ref().iter().map(move |&bits| Vector {
             length: self.columns,
             bits,
         })
     }
 
     /// Read one row, returning None outside the matrix.
-    pub fn row(self, index: usize) -> Option<Vector> {
-        self.rows.get(index).map(|&bits| Vector {
+    pub fn row(&self, index: usize) -> Option<Vector> {
+        self.rows.as_ref().get(index).map(|&bits| Vector {
             length: self.columns,
             bits,
         })
     }
 
     /// Read one coefficient, returning None outside either matrix axis.
-    pub fn get(self, row: usize, column: usize) -> Option<bool> {
+    pub fn get(&self, row: usize, column: usize) -> Option<bool> {
         self.row(row)?.get(column)
     }
 
@@ -221,12 +181,12 @@ impl<'a> MatrixView<'a> {
     ///
     /// # Errors
     /// Rejects a vector whose length differs from the number of rows.
-    pub fn left_mul(self, vector: Vector) -> Result<Vector> {
-        check_length(self.rows.len(), vector.len())?;
+    pub fn left_mul(&self, vector: Vector) -> Result<Vector> {
+        check_length(self.rows.as_ref().len(), vector.len())?;
 
         let mut bits = 0;
 
-        for (index, &row) in self.rows.iter().enumerate() {
+        for (index, &row) in self.rows.as_ref().iter().enumerate() {
             if vector.bits() >> index & 1 != 0 {
                 bits ^= row;
             }
@@ -242,17 +202,17 @@ impl<'a> MatrixView<'a> {
     ///
     /// # Errors
     /// Rejects a vector whose length differs from the number of columns.
-    pub fn mul_vector(self, vector: Vector) -> Result<Vector> {
+    pub fn mul_vector(&self, vector: Vector) -> Result<Vector> {
         check_length(self.columns, vector.len())?;
 
         let mut bits = 0;
 
-        for (index, &row) in self.rows.iter().enumerate() {
+        for (index, &row) in self.rows.as_ref().iter().enumerate() {
             bits |= u64::from((row & vector.bits()).count_ones() % 2 == 1) << index;
         }
 
         Ok(Vector {
-            length: self.rows.len(),
+            length: self.rows.as_ref().len(),
             bits,
         })
     }
@@ -261,7 +221,7 @@ impl<'a> MatrixView<'a> {
     ///
     /// # Errors
     /// Rejects incompatible inner dimensions.
-    pub fn mul_matrix(self, other: MatrixView<'_>) -> Result<Matrix> {
+    pub fn mul_matrix(&self, other: MatrixView<'_>) -> Result<Matrix> {
         check_length(self.columns, other.rows.len())?;
 
         let rows = self
@@ -275,17 +235,17 @@ impl<'a> MatrixView<'a> {
     }
 
     /// Return the transpose without changing the borrowed storage.
-    pub fn transpose(self) -> Matrix {
+    pub fn transpose(&self) -> Matrix {
         let mut rows = vec![0; self.columns];
 
         for (column, output) in rows.iter_mut().enumerate() {
-            for (row, &bits) in self.rows.iter().enumerate() {
+            for (row, &bits) in self.rows.as_ref().iter().enumerate() {
                 *output |= ((bits >> column) & 1) << row;
             }
         }
 
         Matrix {
-            columns: self.rows.len(),
+            columns: self.rows.as_ref().len(),
             rows,
         }
     }
@@ -294,15 +254,15 @@ impl<'a> MatrixView<'a> {
     ///
     /// # Errors
     /// Rejects rectangular or singular matrices.
-    pub fn inverse(self) -> Result<Matrix> {
-        if self.rows.len() != self.columns {
+    pub fn inverse(&self) -> Result<Matrix> {
+        if self.rows.as_ref().len() != self.columns {
             return Err(Error::NonSquare {
-                rows: self.rows.len(),
+                rows: self.rows.as_ref().len(),
                 columns: self.columns,
             });
         }
 
-        let mut reduced = self.rows.to_vec();
+        let mut reduced = self.rows.as_ref().to_vec();
         let mut inverse = Matrix::identity(self.columns)?;
         let pivots = eliminate(&mut reduced, self.columns, Some(&mut inverse.rows));
 
@@ -348,13 +308,7 @@ fn eliminate(rows: &mut [u64], columns: usize, mut companion: Option<&mut [u64]>
     pivots
 }
 
-impl fmt::Display for Matrix {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&self.as_view(), formatter)
-    }
-}
-
-impl fmt::Display for MatrixView<'_> {
+impl<S: AsRef<[u64]>> fmt::Display for Matrix<S> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         for (index, row) in self.rows().enumerate() {
             if index > 0 {

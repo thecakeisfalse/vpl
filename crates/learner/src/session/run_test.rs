@@ -327,7 +327,7 @@ mod rank_recovery_tests {
 
         ::kernel::ExactKernel
             .invert(
-                gf2::MatrixView::from_packed_rows(clause.order, &clause.basis)
+                gf2::MatrixView::from_packed_slice(clause.order, &clause.basis)
                     .expect("certificate rows fit their witnessed rank"),
             )
             .expect("certificate matrix is nonsingular");
