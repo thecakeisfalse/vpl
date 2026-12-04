@@ -1,7 +1,7 @@
 //! Independent, bounded strict-local VPA proposal search.
 //!
 //! The caller supplies already-paid membership evidence. New labels come only
-//! from `probe`; all are returned for admission/accounting. Models combine a
+//! from `probe`; the caller journals each answer before returning it. Models combine a
 //! minimized token-bigram DFA with optional actively tested visible bracket
 //! roles. The existing Hyp evaluator is used for every admission comparison.
 //! This finite hypothesis family is not complete for VPL and finite admission
@@ -9,10 +9,10 @@
 //! balanced syntax not exposed by symbol-pair pumping can escape this family.
 
 use crate::error::{Error, Failure, Limit};
+use crate::local_automaton::LocalAutomaton;
 use crate::role_candidates::BracketHint;
-use crate::tree::{Op, signature};
 use crate::{hypothesis::Hyp, membership::MembershipCache};
-use kernel::{Kernel, MAX_DIMENSION, Role};
+use kernel::{Kernel, Role};
 use std::collections::{BTreeMap, BTreeSet};
 
 const PROBES_PER_ROUND: usize = 8;
@@ -40,7 +40,6 @@ const MAX_ALPHABET: usize = 128;
 const MAX_PAIR_ANCHORS: usize = 384;
 const MAX_ANCHOR_WORK: usize = 120_000;
 const MAX_MODELS: usize = 12;
-const MAX_TENSOR_CELLS: usize = 2_000_000;
 const VALIDATION_ROUNDS: usize = 256;
 
 /// Bounded local-family candidates admitted against actual observed labels.
@@ -147,10 +146,14 @@ pub fn search_with_kernel<'k, K: Kernel>(
     let positives = oracle.positives();
 
     let separators = separator_candidates(alphabet_size, &positives);
-    let mut locals = vec![Local::from_positives(alphabet_size, &positives, None)];
+    let mut locals = vec![LocalAutomaton::from_positives(
+        alphabet_size,
+        &positives,
+        None,
+    )];
 
     for &separator in &separators {
-        locals.push(Local::from_positives(
+        locals.push(LocalAutomaton::from_positives(
             alphabet_size,
             &positives,
             Some(separator),
@@ -167,7 +170,10 @@ pub fn search_with_kernel<'k, K: Kernel>(
                 break;
             }
 
-            if local.separator.is_some_and(|a| roles[a] != Role::Internal) {
+            if local
+                .separator()
+                .is_some_and(|a| roles[a] != Role::Internal)
+            {
                 continue;
             }
 
@@ -219,7 +225,7 @@ pub fn search_with_kernel<'k, K: Kernel>(
                 let proposal = if attempt < MUTATION_PROBES {
                     mutation(&positives, serial + index * MUTATION_SEED_STRIDE)
                 } else {
-                    locals[*local_id].walk(model, serial + index * WALK_SEED_STRIDE)
+                    walk(&locals[*local_id], model, serial + index * WALK_SEED_STRIDE)
                 };
 
                 if let Some(word) = proposal
@@ -472,436 +478,77 @@ fn separator_candidates(alphabet: usize, positives: &[Vec<usize>]) -> Vec<usize>
     candidates
 }
 
-struct Local {
-    alphabet: usize,
-    separator: Option<usize>,
-    delta: Vec<Vec<Option<usize>>>,
-    ends: Vec<bool>,
-    class: Vec<usize>,
-    representatives: Vec<usize>,
-    entries: Vec<Option<usize>>,
-}
+fn walk<'k, K: Kernel>(
+    local: &LocalAutomaton,
+    model: &Hyp<'k, K>,
+    serial: usize,
+) -> Option<Vec<usize>> {
+    let mut word = Vec::new();
+    let mut last = 0;
+    let mut stack = Vec::new();
+    let mut random = (serial as u64)
+        .wrapping_add(1)
+        .wrapping_mul(WALK_SEED_MULTIPLIER);
+    let minimum_length = MIN_WALK_LENGTH + serial % WALK_LENGTH_VARIANTS;
 
-impl Local {
-    fn from_positives(alphabet: usize, positives: &[Vec<usize>], separator: Option<usize>) -> Self {
-        let mut edges = vec![vec![false; alphabet]; alphabet + 1];
-        let mut raw_ends = vec![false; alphabet + 1];
-        let mut projected = vec![vec![false; alphabet]; alphabet + 1];
-        let mut projected_ends = vec![false; alphabet + 1];
+    for step in 0..WALK_STEPS {
+        let mut next = Vec::new();
 
-        for word in positives {
-            let mut last = 0;
-            let mut informative = 0;
-
-            for &a in word {
-                edges[last][a] = true;
-                last = a + 1;
-
-                if Some(a) != separator {
-                    projected[informative][a] = true;
-                    informative = a + 1;
-                }
+        for (a, next_state) in local.successors(last) {
+            if model.model.roles()[a] == Role::Return && stack.is_empty() {
+                continue;
             }
 
-            raw_ends[last] = true;
-            projected_ends[informative] = true;
+            if model.model.roles()[a] == Role::Call && stack.len() >= WALK_STACK_LIMIT {
+                continue;
+            }
+
+            next.push((a, next_state));
         }
 
-        let mut states = vec![(0, 0)];
-        let mut index = BTreeMap::new();
-
-        index.insert((0, 0), 0);
-
-        let mut delta = Vec::new();
-        let mut ends = Vec::new();
-        let mut cursor = 0;
-
-        while cursor < states.len() {
-            let (informative, actual) = states[cursor];
-
-            ends.push(raw_ends[actual] && projected_ends[informative]);
-
-            let mut row = vec![None; alphabet];
-
-            for a in 0..alphabet {
-                if !edges[actual][a] {
-                    continue;
-                }
-
-                let next = if Some(a) == separator {
-                    (informative, a + 1)
-                } else {
-                    if !projected[informative][a] {
-                        continue;
-                    }
-
-                    (a + 1, a + 1)
-                };
-
-                let id = if let Some(&id) = index.get(&next) {
-                    id
-                } else {
-                    let id = states.len();
-                    states.push(next);
-                    index.insert(next, id);
-                    id
-                };
-
-                row[a] = Some(id);
-            }
-
-            delta.push(row);
-            cursor += 1;
+        if next.is_empty() {
+            break;
         }
 
-        let mut class: Vec<usize> = ends.iter().map(|&end| usize::from(end)).collect();
+        random ^= random << 13;
+        random ^= random >> 7;
+        random ^= random << 17;
 
-        loop {
-            let mut classes = BTreeMap::new();
-            let mut next = Vec::new();
-
-            for state in 0..states.len() {
-                let key = (
-                    ends[state],
-                    delta[state]
-                        .iter()
-                        .map(|t| t.map(|id| class[id]))
-                        .collect::<Vec<_>>(),
-                );
-
-                let fresh = classes.len();
-                let id = *classes.entry(key).or_insert(fresh);
-
-                next.push(id);
-            }
-
-            if next == class {
-                break;
-            }
-
-            class = next;
-        }
-
-        let rank = class.iter().copied().max().unwrap_or(0) + 1;
-        let mut representatives = vec![0; rank];
-
-        for state in (0..states.len()).rev() {
-            representatives[class[state]] = state;
-        }
-
-        let entries = (0..alphabet)
-            .map(|a| index.get(&(a + 1, a + 1)).copied())
-            .collect();
-
-        Self {
-            alphabet,
-            separator,
-            delta,
-            ends,
-            class,
-            representatives,
-            entries,
-        }
-    }
-
-    fn export<'k, K: Kernel>(
-        &self,
-        roles: Vec<Role>,
-        positives: &[Vec<usize>],
-        kernel: &'k K,
-    ) -> Result<Hyp<'k, K>, Error> {
-        let mut pairs = BTreeSet::new();
-
-        for word in positives {
-            let mut stack = Vec::new();
-
-            for &a in word {
-                match roles[a] {
-                    Role::Call => stack.push(a),
-                    Role::Return => {
-                        let c = stack
-                            .pop()
-                            .ok_or(Failure::PositiveHasBottomReturnForProposedRoles)?;
-                        pairs.insert((c, a));
-                    }
-                    _ => {}
-                }
-            }
-
-            if !stack.is_empty() {
-                return Err(Failure::PositiveHasPendingCallForProposedRoles.into());
-            }
-        }
-
-        let modules: Vec<_> = std::iter::once(0)
-            .chain(
-                roles
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, role)| **role == Role::Call)
-                    .map(|(c, _)| c + 1),
-            )
-            .collect();
-
-        let mut reachable = vec![BTreeSet::new(); self.alphabet + 1];
-
-        reachable[0].insert(self.class[0]);
-
-        for &s in modules.iter().skip(1) {
-            if let Some(entry) = self.entries[s - 1] {
-                reachable[s].insert(self.class[entry]);
-            }
-        }
-
-        let mut work = 0usize;
-
-        loop {
-            let before: usize = reachable.iter().map(|set| set.len()).sum();
-
-            for &s in &modules {
-                let parents: Vec<_> = reachable[s].iter().copied().collect();
-
-                for parent in parents {
-                    let state = self.representatives[parent];
-
-                    for (a, &role) in roles.iter().enumerate() {
-                        work += 1;
-
-                        if work > MAX_TENSOR_CELLS {
-                            return Err(Failure::Stopped(Limit::LocalReachabilityWorkCap).into());
-                        }
-
-                        if role == Role::Internal
-                            && let Some(next) = self.delta[state][a]
-                        {
-                            reachable[s].insert(self.class[next]);
-                        }
-                    }
-
-                    for &(c, r) in &pairs {
-                        if self.delta[state][c].is_none() {
-                            continue;
-                        }
-
-                        let children: Vec<_> = reachable[c + 1].iter().copied().collect();
-
-                        for child in children {
-                            work += 1;
-
-                            if work > MAX_TENSOR_CELLS {
-                                return Err(
-                                    Failure::Stopped(Limit::LocalReachabilityWorkCap).into()
-                                );
-                            }
-
-                            if let Some(next) = self.delta[self.representatives[child]][r] {
-                                reachable[s].insert(self.class[next]);
-                            }
-                        }
-                    }
-                }
-            }
-
-            if reachable.iter().map(|set| set.len()).sum::<usize>() == before {
-                break;
-            }
-        }
-
-        let basis: Vec<Vec<usize>> = reachable
+        let closing: Vec<_> = next
             .iter()
-            .map(|set| {
-                set.iter()
-                    .map(|&class| self.representatives[class])
-                    .collect()
-            })
+            .copied()
+            .filter(|&(a, _)| model.model.roles()[a] == Role::Return)
             .collect();
 
-        let coordinates: Vec<BTreeMap<usize, usize>> = reachable
-            .iter()
-            .map(|set| {
-                set.iter()
-                    .enumerate()
-                    .map(|(local, &global)| (global, local))
-                    .collect()
-            })
-            .collect();
-
-        let mut dims = vec![0; 2 * (self.alphabet + 1)];
-
-        for &s in &modules {
-            dims[2 * s] = basis[s].len();
-        }
-
-        dims[1] = 1;
-
-        let total_dimension: usize = dims.iter().sum();
-
-        if total_dimension > MAX_DIMENSION {
-            return Err(Failure::LocalDimensionLimit {
-                actual: total_dimension,
-            }
-            .into());
-        }
-
-        let vector = |s: usize, state: usize| {
-            coordinates[s]
-                .get(&self.class[state])
-                .map(|&coordinate| 1u64 << coordinate)
-                .unwrap_or(0)
+        let choices = if step >= minimum_length && !closing.is_empty() {
+            &closing
+        } else {
+            &next
         };
 
-        let ops = signature(&roles);
-        let mut cells = 0usize;
+        let (a, next_state) = choices[random as usize % choices.len()];
 
-        for &op in &ops {
-            let size = op
-                .table_rows(&dims)
-                .ok_or(Failure::Stopped(Limit::LocalHypTensorCellCap))?;
-
-            cells = cells.saturating_add(size);
-
-            if cells > MAX_TENSOR_CELLS {
-                return Err(Failure::Stopped(Limit::LocalHypTensorCellCap).into());
+        match model.model.roles()[a] {
+            Role::Call => stack.push(a),
+            Role::Return => {
+                stack.pop();
             }
+            _ => {}
         }
 
-        let mut rows = BTreeMap::new();
+        word.push(a);
+        last = next_state;
 
-        for op in ops {
-            let row = match op {
-                Op::Empty { module: s } => vec![if s == 0 {
-                    vector(0, 0)
-                } else {
-                    self.entries[s - 1]
-                        .map(|state| vector(s, state))
-                        .unwrap_or(0)
-                }],
-                Op::Internal {
-                    module: s,
-                    symbol: a,
-                } => basis[s]
-                    .iter()
-                    .map(|&last| {
-                        self.delta[last][a]
-                            .map(|state| vector(s, state))
-                            .unwrap_or(0)
-                    })
-                    .collect(),
-                Op::MatchedCall {
-                    module: s,
-                    call: c,
-                    return_symbol: r,
-                } => {
-                    let mut row = Vec::with_capacity(basis[s].len() * basis[c + 1].len());
-
-                    for &parent in &basis[s] {
-                        for &child in &basis[c + 1] {
-                            row.push(
-                                if pairs.contains(&(c, r)) && self.delta[parent][c].is_some() {
-                                    self.delta[child][r]
-                                        .map(|state| vector(s, state))
-                                        .unwrap_or(0)
-                                } else {
-                                    0
-                                },
-                            );
-                        }
-                    }
-
-                    row
-                }
-                Op::BottomReturn { .. } => vec![0; basis[0].len()],
-                Op::Finish { module: 0 } => basis[0]
-                    .iter()
-                    .map(|&state| u64::from(self.ends[state]))
-                    .collect(),
-                Op::Finish { module: s } => vec![0; basis[s].len()],
-                Op::PendingCall { .. } => Vec::new(),
-                Op::Hole => return Err(Failure::UnexpectedHoleInCanonicalSignature.into()),
-            };
-
-            rows.insert(op, row);
+        if step + 1 >= minimum_length
+            && stack.is_empty()
+            && local.is_accepting(last)
+            && model.accepts(&word)
+        {
+            return Some(word);
         }
-
-        Hyp::new(
-            kernel,
-            model::ModelData {
-                roles,
-                dimensions: dims,
-                tables: rows,
-                final_vector: 1,
-            },
-        )
     }
 
-    fn walk<'k, K: Kernel>(&self, model: &Hyp<'k, K>, serial: usize) -> Option<Vec<usize>> {
-        let mut word = Vec::new();
-        let mut last = 0;
-        let mut stack = Vec::new();
-        let mut random = (serial as u64)
-            .wrapping_add(1)
-            .wrapping_mul(WALK_SEED_MULTIPLIER);
-        let target = MIN_WALK_LENGTH + serial % WALK_LENGTH_VARIANTS;
-
-        for step in 0..WALK_STEPS {
-            let mut next = Vec::new();
-
-            for (a, transition) in self.delta[last].iter().enumerate().take(self.alphabet) {
-                if transition.is_none() {
-                    continue;
-                }
-
-                if model.model.roles()[a] == Role::Return && stack.is_empty() {
-                    continue;
-                }
-
-                if model.model.roles()[a] == Role::Call && stack.len() >= WALK_STACK_LIMIT {
-                    continue;
-                }
-
-                next.push(a);
-            }
-
-            if next.is_empty() {
-                break;
-            }
-
-            random ^= random << 13;
-            random ^= random >> 7;
-            random ^= random << 17;
-
-            let closing: Vec<_> = next
-                .iter()
-                .copied()
-                .filter(|&a| model.model.roles()[a] == Role::Return)
-                .collect();
-
-            let choices = if step >= target && !closing.is_empty() {
-                &closing
-            } else {
-                &next
-            };
-
-            let a = choices[random as usize % choices.len()];
-
-            match model.model.roles()[a] {
-                Role::Call => stack.push(a),
-                Role::Return => {
-                    stack.pop();
-                }
-                _ => {}
-            }
-
-            word.push(a);
-            last = self.delta[last][a]?;
-
-            if step + 1 >= target && stack.is_empty() && self.ends[last] && model.accepts(&word) {
-                return Some(word);
-            }
-        }
-
-        (self.ends[last] && model.accepts(&word)).then_some(word)
-    }
+    (local.is_accepting(last) && model.accepts(&word)).then_some(word)
 }
 
 #[derive(Clone, Copy)]
@@ -953,5 +600,5 @@ fn mutation(positives: &[Vec<usize>], serial: usize) -> Option<Vec<usize>> {
 }
 
 #[cfg(test)]
-#[path = "local_model_test.rs"]
+#[path = "local_learning_test.rs"]
 mod tests;

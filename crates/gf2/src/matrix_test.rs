@@ -88,6 +88,17 @@ fn rectangular_orientations_views_and_empty_shapes_are_preserved() -> Gf2Result<
                 assert_eq!(transposed.shape(), (columns, rows));
                 assert_eq!(transposed.transpose(), matrix);
                 assert_eq!(matrix.row(rows), None);
+                assert_eq!(matrix.column(columns), None);
+                assert_eq!(matrix.column(usize::MAX), None);
+
+                for column in 0..columns {
+                    assert_eq!(matrix.column(column), transposed.row(column));
+                    assert_eq!(view.column(column), matrix.column(column));
+                    assert_eq!(
+                        matrix.column(column),
+                        Some(matrix.mul_vector(Vector::basis(columns, column)?)?),
+                    );
+                }
 
                 for bits in 0..1u64 << rows {
                     let vector = Vector::from_bits(rows, bits)?;
@@ -125,6 +136,13 @@ fn full_word_dimension_has_no_shift_by_capacity() -> Gf2Result<()> {
     let highest = Vector::basis(dimension, dimension - 1)?;
     let all = Vector::from_bits(dimension, u64::MAX)?;
 
+    assert_eq!(identity.column(dimension - 1), Some(highest));
+    assert_eq!(reverse.column(0), Some(highest));
+    assert_eq!(
+        reverse.column(dimension - 1),
+        Some(Vector::basis(dimension, 0)?)
+    );
+    assert_eq!(identity.column(dimension), None);
     assert_eq!(identity.left_mul(highest)?, highest);
     assert_eq!(identity.mul_vector(all)?, all);
     assert_eq!(identity.inverse()?, identity);

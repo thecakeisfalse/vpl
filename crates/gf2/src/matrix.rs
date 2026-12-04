@@ -201,6 +201,25 @@ impl<S: AsRef<[u64]>> Matrix<S> {
         })
     }
 
+    /// Read one column, returning None outside the matrix.
+    /// A valid column in a matrix with no rows is an empty vector.
+    pub fn column(&self, index: usize) -> Option<Vector> {
+        if index >= self.columns {
+            return None;
+        }
+
+        let rows = self.rows.as_ref();
+        let bits = rows
+            .iter()
+            .enumerate()
+            .fold(0, |value, (row, bits)| value | ((bits >> index & 1) << row));
+
+        Some(Vector {
+            length: rows.len(),
+            bits,
+        })
+    }
+
     /// Read one coefficient, returning None outside either matrix axis.
     pub fn get(&self, row: usize, column: usize) -> Option<bool> {
         self.row(row)?.get(column)

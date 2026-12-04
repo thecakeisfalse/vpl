@@ -221,7 +221,7 @@ fn bootstrap_candidate<'k, K: Kernel, A: TreeAutomaton + 'k>(
     let backend = rt.kernel;
     let d = search::context_search::discover(seeds, |w| ask(rt, w).map_err(search::Error::from))?;
     let pre = observation_snapshot(rt);
-    let local = inference::local_model::search_with_kernel(
+    let local = inference::local_learning::search_with_kernel(
         alphabet,
         &pre,
         |w| ask(rt, w).map_err(inference::Error::from),

@@ -6,6 +6,7 @@ use crate::{
     Basis, Enumeration, FitEvent, Observations, RankCertificate, RecoveryAdapter, RefinementKind,
     Result, TermDomain, TreeLearner, TreeLearnerFactory, VpaTreeLearning,
 };
+use gf2::{Matrix, Vector};
 use kernel::{Kernel, MAX_DIMENSION, Role};
 use model::{LinearTreeAutomaton, TreeAutomaton};
 use std::collections::BTreeMap;
@@ -13,8 +14,8 @@ use std::collections::BTreeMap;
 /// Observation rows and their inverse share the same preparation lifetime.
 #[derive(Debug)]
 struct ObservationBlock {
-    rows: gf2::Matrix,
-    inverse: gf2::Matrix,
+    rows: Matrix,
+    inverse: Matrix,
 }
 
 /// Linear observation learning with privately owned preparation caches.
@@ -331,21 +332,21 @@ impl<'k, K: Kernel + 'k> TreeLearner<'k, K> for LinearTreeLearner {
     }
 }
 
-async fn row<'k, K: Kernel + 'k>(
+async fn observe_row<'k, K: Kernel + 'k>(
     source: &impl Observations<'k, K>,
-    t: Id,
-    es: &[Id],
-) -> Result<u64> {
-    let mut v = 0;
+    term: Id,
+    contexts: &[Id],
+) -> Result<Vector> {
+    let mut row = Vector::zeros(contexts.len()).map_err(kernel::Error::from)?;
 
-    for (j, &e) in es.iter().enumerate() {
-        let q = source.with_arena(|arena| arena.plug(e, t))?;
-        if source.query(q).await? {
-            v |= 1 << j;
-        }
+    for (index, &context) in contexts.iter().enumerate() {
+        let query = source.with_arena(|arena| arena.plug(context, term))?;
+        let label = source.query(query).await?;
+
+        row.set(index, label).map_err(kernel::Error::from)?;
     }
 
-    Ok(v)
+    Ok(row)
 }
 
 async fn blocks<'k, K: Kernel + 'k>(
@@ -394,10 +395,10 @@ async fn blocks<'k, K: Kernel + 'k>(
         let mut b = vec![];
 
         for &x in &xs[s] {
-            b.push(row(source, x, &es[s]).await?);
+            b.push(observe_row(source, x, &es[s]).await?);
         }
 
-        let rows = gf2::Matrix::from_packed_rows(es[s].len(), b).map_err(kernel::Error::from)?;
+        let rows = Matrix::from_rows(es[s].len(), b).map_err(kernel::Error::from)?;
         let inverse = source
             .kernel()
             .invert(rows.as_view())
@@ -430,7 +431,7 @@ async fn fitted_row<'k, K: Kernel + 'k>(
     op: Op,
     kids: &[Id],
     es: &[Id],
-    inverse: &gf2::Matrix,
+    inverse: &Matrix,
 ) -> Result<u64> {
     if source
         .with_arena(|arena| arena.operation_type(op, kids))
@@ -443,11 +444,9 @@ async fn fitted_row<'k, K: Kernel + 'k>(
     }
 
     let t = source.with_arena(|arena| arena.add(op, kids))?;
-    let value = row(source, t, es).await?;
+    let value = observe_row(source, t, es).await?;
 
-    let vector = gf2::Vector::from_bits(inverse.shape().0, value).map_err(kernel::Error::from)?;
-
-    Ok(source.kernel().combine(vector, inverse.as_view())?.bits())
+    Ok(source.kernel().combine(value, inverse.as_view())?.bits())
 }
 
 async fn fit<'k, K: Kernel + 'k>(
@@ -504,11 +503,7 @@ async fn fit<'k, K: Kernel + 'k>(
         model::LinearTreeData {
             dimensions: dims,
             tables: rows,
-            final_vector: bs[1]
-                .rows
-                .rows()
-                .enumerate()
-                .fold(0, |value, (index, row)| value | ((row.bits() & 1) << index)),
+            final_vector: bs[1].rows.column(0).map_or(0, Vector::bits),
         },
     )
     .map_err(Error::from)
@@ -582,19 +577,23 @@ async fn refine<'k, K: Kernel + 'k>(
         let s = node.sort.ok_or(Failure::Invariant {
             operation: "ill sorted discrepancy",
         })?;
-        let observed = row(source, p, &es[s]).await?;
-        let vector = gf2::Vector::from_bits(bs[s].rows.shape().0, hvector(source, h, p))
+        let observed = observe_row(source, p, &es[s]).await?;
+        let vector = Vector::from_bits(bs[s].rows.shape().0, hvector(source, h, p))
             .map_err(kernel::Error::from)?;
-        let predicted = source
-            .kernel()
-            .combine(vector, bs[s].rows.as_view())?
-            .bits();
+        let predicted = source.kernel().combine(vector, bs[s].rows.as_view())?;
 
         if observed == predicted {
             continue;
         }
 
-        let ci = (observed ^ predicted).trailing_zeros() as usize;
+        let ci = observed
+            .xor(predicted)
+            .map_err(kernel::Error::from)?
+            .iter()
+            .position(|different| different)
+            .ok_or(Failure::Invariant {
+                operation: "missing differing observation",
+            })?;
         let c = es[s][ci];
         let inputs = node.op.input_sorts();
 
@@ -607,22 +606,23 @@ async fn refine<'k, K: Kernel + 'k>(
             [a, b] => {
                 let x = node.kids[0];
                 let y = node.kids[1];
-                let alpha = hvector(source, h, x);
-                let beta = hvector(source, h, y);
-                let mut vals = vec![];
+                let alpha = Vector::from_bits(xs[*a].len(), hvector(source, h, x))
+                    .map_err(kernel::Error::from)?;
+                let beta = Vector::from_bits(xs[*b].len(), hvector(source, h, y))
+                    .map_err(kernel::Error::from)?;
+                let mut values = Vector::zeros(alpha.len()).map_err(kernel::Error::from)?;
 
-                for &basis in &xs[*a] {
+                for (index, &basis) in xs[*a].iter().enumerate() {
                     let t = source.with_arena(|arena| arena.add(node.op, &[basis, y]))?;
                     let q = source.with_arena(|arena| arena.plug(c, t))?;
-                    vals.push(source.query(q).await?);
+                    let label = source.query(q).await?;
+
+                    values.set(index, label).map_err(kernel::Error::from)?;
                 }
 
-                let mid = vals
-                    .iter()
-                    .enumerate()
-                    .fold(false, |v, (i, &x)| v ^ (alpha >> i & 1 != 0 && x));
+                let mid = alpha.dot(values).map_err(kernel::Error::from)?;
 
-                if (observed >> ci & 1 != 0) != mid {
+                if observed.get(ci) != Some(mid) {
                     (
                         *a,
                         x,
@@ -631,15 +631,15 @@ async fn refine<'k, K: Kernel + 'k>(
                 } else {
                     let mut found = None;
 
-                    for (i, &basis) in xs[*a].iter().enumerate() {
-                        if alpha >> i & 1 == 0 {
+                    for (i, (&basis, selected)) in xs[*a].iter().zip(alpha.iter()).enumerate() {
+                        if !selected {
                             continue;
                         }
 
                         let mut v = false;
 
-                        for (j, &by) in xs[*b].iter().enumerate() {
-                            if beta >> j & 1 != 0 {
+                        for (&by, selected) in xs[*b].iter().zip(beta.iter()) {
+                            if selected {
                                 let t =
                                     source.with_arena(|arena| arena.add(node.op, &[basis, by]))?;
                                 let q = source.with_arena(|arena| arena.plug(c, t))?;
@@ -647,7 +647,7 @@ async fn refine<'k, K: Kernel + 'k>(
                             }
                         }
 
-                        if vals[i] != v {
+                        if values.get(i) != Some(v) {
                             found = Some((
                                 *b,
                                 y,
