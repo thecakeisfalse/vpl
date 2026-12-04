@@ -25,7 +25,7 @@ impl Default for Learner<'static, kernel::ExactKernel, inference::LinearTreeFact
 /// The supplied alphabet order must also be used for seeds and predictions.
 ///
 /// ```no_run
-/// use learner::{LearningConfig, learn};
+/// use engine::{LearningConfig, learn};
 /// use kernel::Alphabet;
 ///
 /// let alphabet = Alphabet::new(['a', 'b'])?;
@@ -40,7 +40,7 @@ impl Default for Learner<'static, kernel::ExactKernel, inference::LinearTreeFact
 ///     println!("{prediction}");
 /// }
 ///
-/// # Ok::<(), learner::Error>(())
+/// # Ok::<(), engine::Error>(())
 /// ```
 pub fn learn<S: Clone>(
     alphabet: &Alphabet<S>,

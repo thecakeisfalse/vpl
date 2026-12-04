@@ -248,9 +248,26 @@ dependencies = [
  "anyhow",
  "tracing",
  "tracing-subscriber",
+ "vpl-engine",
  "vpl-kernel",
- "vpl-learner",
  "vpl-model",
+]
+
+[[package]]
+name = "vpl-engine"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tracing",
+ "tracing-subscriber",
+ "vpl-gf2",
+ "vpl-inference",
+ "vpl-kernel",
+ "vpl-model",
+ "vpl-search",
+ "z3",
 ]
 
 [[package]]
@@ -275,23 +292,6 @@ dependencies = [
  "serde",
  "thiserror",
  "vpl-gf2",
-]
-
-[[package]]
-name = "vpl-learner"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "thiserror",
- "tracing",
- "tracing-subscriber",
- "vpl-gf2",
- "vpl-inference",
- "vpl-kernel",
- "vpl-model",
- "vpl-search",
- "z3",
 ]
 
 [[package]]

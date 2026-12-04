@@ -13,7 +13,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 model = { package = "vpl-model", path = "../model" }
 anyhow = "1"
-learner = { package = "vpl-learner", path = "../learner" }
+engine = { package = "vpl-engine", path = "../engine" }
 kernel = { package = "vpl-kernel", path = "../kernel" }
 
 [[bin]]

@@ -1,12 +1,12 @@
 [package]
-name = "vpl-learner"
-description = "Membership-query learner for visibly pushdown languages"
+name = "vpl-engine"
+description = "Learning sessions, membership queries and resource orchestration"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
 [lib]
-name = "learner"
+name = "engine"
 
 [lints]
 workspace = true
@@ -36,7 +36,7 @@ path = "src/error_test.rs"
 required-features = ["z3"]
 
 [[test]]
-name = "learner"
+name = "engine"
 path = "src/lib_test.rs"
 required-features = ["z3"]
 

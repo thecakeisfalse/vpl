@@ -16,11 +16,6 @@ impl<S: Debug> Display for Dot<'_, S> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(f, "digraph VPA {{")?;
         writeln!(f, "  rankdir=LR;")?;
-        writeln!(
-            f,
-            "  label=\"Метка: вход; снять/положить. Начальный стек: ⊥. Допуск по F.\";"
-        )?;
-        writeln!(f, "  labelloc=t;")?;
         writeln!(f, "  start [shape=point];")?;
         writeln!(f, "  start -> q{};", self.vpa.initial_state())?;
 

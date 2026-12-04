@@ -1,9 +1,9 @@
 //! Public learning ports exercised without the native solver dependency.
 
-use kernel::Role;
-use learner::{
+use engine::{
     ConditionalPolicy, LearningConfig, RoleProblem, RoleSolver, SolveOutcome, SolverError,
 };
+use kernel::Role;
 use std::time::Duration;
 
 fn config() -> LearningConfig {
@@ -21,25 +21,25 @@ fn config() -> LearningConfig {
 fn a_replaced_solver_runs_the_full_engine_without_calling_native_z3() {
     struct UnknownSolver(std::rc::Rc<std::cell::Cell<usize>>);
 
-    impl learner::RoleSolver for UnknownSolver {
+    impl engine::RoleSolver for UnknownSolver {
         fn solve(
             &mut self,
-            problem: &learner::RoleProblem<'_>,
-        ) -> Result<learner::SolveOutcome, learner::SolverError> {
+            problem: &engine::RoleProblem<'_>,
+        ) -> Result<engine::SolveOutcome, engine::SolverError> {
             problem.validate()?;
             self.0.set(self.0.get() + 1);
-            Ok(learner::SolveOutcome::Unknown("test budget".into()))
+            Ok(engine::SolveOutcome::Unknown("test budget".into()))
         }
     }
 
     let calls = std::rc::Rc::new(std::cell::Cell::new(0));
 
-    let learner = learner::Learner::new(
+    let learner = engine::Learner::new(
         &kernel::ExactKernel,
-        learner::LinearTreeFactory,
-        learner::FunctionSearch::new(|_: &learner::SearchStart<'_>| Ok(Vec::new())),
+        engine::LinearTreeFactory,
+        engine::FunctionSearch::new(|_: &engine::SearchStart<'_>| Ok(Vec::new())),
         UnknownSolver(calls.clone()),
-        learner::EnumeratingExplorer,
+        engine::EnumeratingExplorer,
     );
 
     let config = LearningConfig {
@@ -112,12 +112,12 @@ fn balanced(word: &[usize]) -> bool {
 #[test]
 fn a_custom_finite_solver_learns_hidden_bracket_roles() {
     let kernel = kernel::ExactKernel;
-    let learner = learner::Learner::new(
+    let learner = engine::Learner::new(
         &kernel,
-        learner::LinearTreeFactory,
-        learner::DirectedSearch,
+        engine::LinearTreeFactory,
+        engine::DirectedSearch,
         ExhaustiveSolver,
-        learner::EnumeratingExplorer,
+        engine::EnumeratingExplorer,
     );
     let mut calls = 0;
     let config = config();
@@ -136,7 +136,7 @@ fn a_custom_finite_solver_learns_hidden_bracket_roles() {
 
     assert!(!matches!(
         result.stop_reason(),
-        learner::Termination::Failed(_)
+        engine::Termination::Failed(_)
     ));
     assert!(result.model_validation_error().is_none());
     assert_eq!(result.stats().mq, calls);
@@ -170,19 +170,19 @@ fn a_selected_tree_factory_is_used_by_the_public_vpa_learner() {
 
     struct RecordingFactory(Rc<Cell<usize>>);
 
-    impl<'k, K: kernel::Kernel + 'k> learner::TreeLearnerFactory<'k, K> for RecordingFactory {
+    impl<'k, K: kernel::Kernel + 'k> engine::TreeLearnerFactory<'k, K> for RecordingFactory {
         type Automaton = model::LinearTreeAutomaton<'k, K>;
         type Snapshot = inference::Basis;
-        type Certificate = learner::RankCertificate;
-        type Learner = learner::LinearTreeLearner;
+        type Certificate = engine::RankCertificate;
+        type Learner = engine::LinearTreeLearner;
 
         fn restore(&self, snapshot: Self::Snapshot) -> Self::Learner {
             self.0.set(self.0.get() + 1);
-            learner::LinearTreeLearner::from_basis(snapshot)
+            engine::LinearTreeLearner::from_basis(snapshot)
         }
     }
 
-    impl<'k, K: kernel::Kernel + 'k> learner::VpaTreeLearning<'k, K> for RecordingFactory {
+    impl<'k, K: kernel::Kernel + 'k> engine::VpaTreeLearning<'k, K> for RecordingFactory {
         fn constant(
             &self,
             kernel: &'k K,
@@ -196,12 +196,12 @@ fn a_selected_tree_factory_is_used_by_the_public_vpa_learner() {
 
     let kernel = kernel::ExactKernel;
     let restores = Rc::new(Cell::new(0));
-    let learner = learner::Learner::new(
+    let learner = engine::Learner::new(
         &kernel,
-        learner::LinearTreeFactory,
-        learner::DirectedSearch,
+        engine::LinearTreeFactory,
+        engine::DirectedSearch,
         ExhaustiveSolver,
-        learner::EnumeratingExplorer,
+        engine::EnumeratingExplorer,
     )
     .with_tree_learner(RecordingFactory(Rc::clone(&restores)));
 
@@ -469,14 +469,14 @@ mod explicit_tree_output {
         let mut calls = 0;
         let result = {
             let kernel = kernel::ExactKernel;
-            let learner = learner::Learner::new(
+            let learner = engine::Learner::new(
                 &kernel,
                 ExplicitFactory,
-                learner::DirectedSearch,
+                engine::DirectedSearch,
                 ExhaustiveSolver,
-                learner::EnumeratingExplorer,
+                engine::EnumeratingExplorer,
             )
-            .with_explorer(learner::HybridExplorer);
+            .with_explorer(engine::HybridExplorer);
 
             learner
                 .learn_indices(
@@ -529,12 +529,12 @@ mod explicit_tree_output {
         let result = {
             let kernel = kernel::ExactKernel;
 
-            learner::Learner::new(
+            engine::Learner::new(
                 &kernel,
                 ExplicitFactory,
-                learner::DirectedSearch,
+                engine::DirectedSearch,
                 ExhaustiveSolver,
-                learner::EnumeratingExplorer,
+                engine::EnumeratingExplorer,
             )
             .learn_indices(1, |_| false, &[], &config())?
         };

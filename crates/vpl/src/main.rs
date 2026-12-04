@@ -30,8 +30,8 @@ fn membership(word: &[char]) -> bool {
 
 fn main() -> anyhow::Result<()> {
     use anyhow::Context;
+    use engine::{Learner, LearningConfig};
     use kernel::Alphabet;
-    use learner::{Learner, LearningConfig};
     use model::{DotPrinter, ModelPrinter};
     use std::time::Duration;
     use tracing_subscriber::{EnvFilter, filter::LevelFilter};
@@ -75,10 +75,10 @@ fn main() -> anyhow::Result<()> {
     let kernel = kernel::ExactKernel;
     let learner = Learner::new(
         &kernel,
-        learner::LinearTreeFactory,
-        learner::DirectedSearch,
-        learner::Z3Solver::default(),
-        learner::EnumeratingExplorer,
+        engine::LinearTreeFactory,
+        engine::DirectedSearch,
+        engine::Z3Solver::default(),
+        engine::EnumeratingExplorer,
     );
 
     let result = learner
@@ -91,7 +91,7 @@ fn main() -> anyhow::Result<()> {
         result.stats().mq
     );
 
-    if let learner::Termination::Failed(error) = result.stop_reason() {
+    if let engine::Termination::Failed(error) = result.stop_reason() {
         return Err(anyhow::Error::new(error.clone()).context("learning failed"));
     }
 

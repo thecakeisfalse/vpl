@@ -6,23 +6,23 @@ Call/Return/Internal; токенизация исходного текста н�
 
 ## Workspace
 
-- `crates/gf2/` — независимая от learner библиотека GF(2): векторы, матрицы,
+- `crates/gf2/` — независимая от engine библиотека GF(2): векторы, матрицы,
   заимствованные представления и исключение Гаусса. Внешних зависимостей нет.
 - `crates/kernel/` — алфавит и слова, ограничения видимости, рациональная арифметика
   и заменяемый вычислительный контракт поверх `gf2`.
 - `crates/model/` — проверенное представление модели, предсказание, сериализация,
-  развёртка в VPA и заменяемый вывод. Зависит от kernel; learner и Z3 не нужны.
+  развёртка в VPA и заменяемый вывод. Зависит от kernel; engine и Z3 не нужны.
 - `crates/inference/` — заменяемое древесное обучение, линейный fitting и
   refinement, observation basis, типизированные деревья, rank certificates и математический
   контракт ограничений ролей. Зависит от kernel и model; session и Z3 не нужны.
 - `crates/search/` — поисковые порты, генерация слов и эмпирическое обнаружение
-  контекстов. Зависит от model и kernel; learner и Z3 не нужны.
-- `crates/learner/` — обучение, optional seeds, восстановление,
+  контекстов. Зависит от model и kernel; engine и Z3 не нужны.
+- `crates/engine/` — управление сеансом обучения, optional seeds, восстановление,
   решение ограничений ролей и учёт ресурсов. Зависит от inference, search, model и kernel.
   Z3 остаётся внутренним модулем, реализующим `RoleSolver`, и включён по умолчанию
   feature `z3`. Сборка `--no-default-features` не зависит от Z3;
   caller собирает `Learner::new` со своим solver и остальными портами.
-- `crates/vpl/` — сборка learner и пример языка сбалансированных скобок с внутренним `x`.
+- `crates/vpl/` — сборка engine и пример языка сбалансированных скобок с внутренним `x`.
 
 `model::ModelOperation` задаёт сорта операндов и проверяемый размер таблицы
 через `table_rows`. Model и fitters используют этот общий расчёт; ограничения
@@ -36,7 +36,7 @@ Serde для данных модели; Learner — для диагностик,
 
 | Crate | Где используется | Что заменяет |
 |---|---|---|
-| `tracing` | `learner/session` | Ручной диагностический вывод событий обучения |
+| `tracing` | `engine/session` | Ручной диагностический вывод событий обучения |
 | `tracing-subscriber` | `vpl/src/main.rs`, тесты логирования | Ручную настройку фильтра и формата диагностик |
 
 `serde`, `serde_json`, `thiserror`, `anyhow` и `z3` использовались ранее;
@@ -64,8 +64,8 @@ optional build-зависимости z3-sys (`reqwest` и `zip`) для заг�
 Независимая от native solver сборка и проверка публичных портов:
 
 ```sh
-cargo test -p vpl-learner --no-default-features
-cargo clippy -p vpl-learner --no-default-features --all-targets -- -D warnings
+cargo test -p vpl-engine --no-default-features
+cargo clippy -p vpl-engine --no-default-features --all-targets -- -D warnings
 ```
 
 В этом режиме доступны `Learner::new` и общие контракты. `Z3Solver`,
@@ -73,7 +73,7 @@ cargo clippy -p vpl-learner --no-default-features --all-targets -- -D warnings
 Тест `core` использует собственный конечный solver и отдельно проверяет
 fallback после `Unknown`; ни готовые роли, ни native solver ему не нужны.
 
-В crate `learner` два содержательных каталога глубиной в один уровень:
+В crate `engine` два содержательных каталога глубиной в один уровень:
 
 - `session/` — один запуск: оплаченные наблюдения, бюджет, публикации,
   планирование и выполнение workers, admission, seeds и восстановление.
@@ -81,12 +81,12 @@ fallback после `Unknown`; ни готовые роли, ни native solver 
   `search_control.rs` выполняет MQ для предложений поисковых политик.
 - `solver/` — native Z3 adapter и учёт его вызовов. Общий `RoleSolver` и
   ограничения принадлежат inference. Выбор конкретного solver происходит
-  при сборке learner; admission и fallback выполняет session.
+  при сборке engine; admission и fallback выполняет session.
 
 В самостоятельном crate `search` находятся поисковые порты и стратегии генерации
 слов. `hybrid` и `hybrid_producer` реализуют одну заменяемую политику;
 `anchor_search` ищет положительные anchors. `acq` перечисляет подстановки шаблонов,
-а его MQ-driver находится в `learner/session/acquisition.rs`.
+а его MQ-driver находится в `engine/session/acquisition.rs`.
 
 Поиск владеет своим `search::Error` и сохраняет конкретные причины ошибок callback.
 Learner преобразует их в исходные остановки запуска; deadline и исчерпание MQ
@@ -95,7 +95,7 @@ Learner преобразует их в исходные остановки за�
 
 В корне остаются публичный `Learner`, конфигурация, результат, ошибки и
 `defaults` — сборка стандартных реализаций. Публичные типы доступны прямо
-из `learner`, внутренние пути каталогов caller знать не должен.
+из `engine`, внутренние пути каталогов caller знать не должен.
 
 Session учитывает фактически полученное наблюдение до распространения поздней
 остановки. Ошибка до ответа не создаёт наблюдения. Новая метка проверяется
@@ -153,9 +153,9 @@ Learner не дублирует эту проверку. Singular-сертифи
 `inference::Observations` задаёт оплаченные MQ, checkpoints, краткосрочный доступ
 к общей arena и события fitting/refinement. Production adapter заимствует уже
 существующий runtime; он не создаёт дополнительный `Rc`, журнал или kernel.
-Независимый тестовый adapter работает без learner и Z3 и проверяет в том числе
+Независимый тестовый adapter работает без engine и Z3 и проверяет в том числе
 прерывание на каждом checkpoint уточнения. Публикации, stop policy и бюджеты
-остаются в learner. Внутренний constructor cursor скрыт за `TreeLearner::enumerate`;
+остаются в engine. Внутренний constructor cursor скрыт за `TreeLearner::enumerate`;
 `EnumerationStep` различает выданный term, административный шаг и исчерпание.
 
 Приватные тесты лежат рядом с реализацией в `*_test.rs` и подключаются
@@ -165,7 +165,7 @@ Learner не дублирует эту проверку. Singular-сертифи
 
 ## Регрессионный gate
 
-`cargo test -p vpl-learner --test regression` проверяет три фиксированных языка:
+`cargo test -p vpl-engine --test regression` проверяет три фиксированных языка:
 чётность длины, чётность числа одного символа в бинарном алфавите и два вида
 согласованных скобок с внутренним символом. Каждый обучается с обычным и hybrid
 поиском при бюджете 2 000 MQ, без seeds и готовых ролей.
@@ -210,7 +210,7 @@ assert_eq!(matrix.rank(), 3);
 ## Использование
 
 ```rust,no_run
-use learner::{DirectedSearch, Learner, LearningConfig, Z3Solver};
+use engine::{DirectedSearch, Learner, LearningConfig, Z3Solver};
 use kernel::{Alphabet, ExactKernel};
 
 let alphabet = Alphabet::new(['a', 'b'])?;
@@ -224,10 +224,10 @@ let config = LearningConfig {
 let kernel = ExactKernel;
 let learner = Learner::new(
     &kernel,
-    learner::LinearTreeFactory,
+    engine::LinearTreeFactory,
     DirectedSearch,
     Z3Solver::default(),
-    learner::EnumeratingExplorer,
+    engine::EnumeratingExplorer,
 );
 
 let result = learner.learn(&alphabet, &mut membership, &[], &config)?;
@@ -239,7 +239,7 @@ if let Some(model) = result.model() {
 
 println!("stop: {}, MQ: {}", result.stop_reason(), result.stats().mq);
 
-# Ok::<(), learner::Error>(())
+# Ok::<(), engine::Error>(())
 ```
 
 Символами могут быть `char`, строки или enum. `learn_indices` работает
@@ -264,7 +264,7 @@ Seeds — необязательные предложения положител
 
 Ошибки алфавита и математики принадлежат `kernel::Error`.
 `model::Error` описывает ошибки представления, входов модели и развёртки.
-`learner::Error` добавляет ошибки конфигурации и проверки по transcript,
+`engine::Error` добавляет ошибки конфигурации и проверки по transcript,
 сохраняя ошибки нижних crates в вариантах `Kernel` и `Model`.
 Внутренний `RunError` сохраняет причины сбоев, а `Termination` различает штатную
 остановку `Stopped(StopReason)` и сбой `Failed(RunError)`. `stop_reason()` возвращает
@@ -285,7 +285,7 @@ Seeds — необязательные предложения положител
 
 ## Заменяемые реализации
 
-`Learner::new(kernel, learner::LinearTreeFactory, search, solver, bootstrap)` получает пять зависимостей:
+`Learner::new(kernel, engine::LinearTreeFactory, search, solver, bootstrap)` получает пять зависимостей:
 
 - `kernel::Kernel` — вычисления над ролями `Role::Internal/Call/Return` и коэффициентами
   GF(2). Методы принимают `gf2::Vector` и `gf2::MatrixView`, обратная матрица
@@ -295,22 +295,22 @@ Seeds — необязательные предложения положител
   независимую позицию обхода; шаг выполняется через `space.step(&mut scan)`.
   `ExactKernel` использует `CountConstraints` и `Cursor` без совместного владения.
   Здесь уравнения и перебор их решений относятся к математике kernel; проверка
-  положительных наблюдений и выбор веток обучения остаются в learner.
-- `learner::VpaTreeLearning` — фабрика fitting/refinement и представления результата.
+  положительных наблюдений и выбор веток обучения остаются в engine.
+- `engine::VpaTreeLearning` — фабрика fitting/refinement и представления результата.
   `LinearTreeFactory` выбирает штатный GF(2)-автомат.
-- `learner::CounterexampleSearch` — создаёт `SearchSession` для текущей ревизии
+- `engine::CounterexampleSearch` — создаёт `SearchSession` для текущей ревизии
   модели. Session предлагает слова; Learner проверяет алфавит и длину, исключает
   повторные MQ, вызывает настоящий `In` и сам устанавливает расхождение.
   `DirectedSearch` использует поиск коротких изменений с рекурсивным продолжением;
   `FunctionSearch` позволяет передать функцию генерации кандидатов.
-- `learner::RoleSolver` — решает задачу выбора ролей по `RoleProblem`: исключённые
+- `engine::RoleSolver` — решает задачу выбора ролей по `RoleProblem`: исключённые
   разбиения и условные нижние границы размерностей. `Z3Solver` — стандартный
   adapter; Z3-типы остаются в `z3.rs`. Любое SAT-предложение Learner проверяет
   по исходным ограничениям. UNSAT относится только к этой задаче ограничений;
   Unknown запускает конкретный ограниченный перебор. Ошибка adapter остаётся
   ошибкой. Ни один из этих исходов не доказывает эквивалентности языков.
 
-- `learner::Explorer` в аргументе `bootstrap` — поиск первого положительного слова
+- `engine::Explorer` в аргументе `bootstrap` — поиск первого положительного слова
   без модели и без доверенных seeds. Стандартный `EnumeratingExplorer` перебирает
   слова по длине и порядку алфавита. Можно передать любую другую реализацию порта;
   фабрика получает `initial_positive: None`. Learner проверяет предложения и
@@ -323,7 +323,7 @@ Seeds — необязательные предложения положител
 Дополнительная исследовательская политика выбирается при сборке:
 
 ```rust,no_run
-use learner::{HybridExplorer, Learner};
+use engine::{HybridExplorer, Learner};
 
 let learner = Learner::default().with_explorer(HybridExplorer);
 ```
@@ -341,7 +341,7 @@ let learner = Learner::default().with_explorer(HybridExplorer);
 `CounterexampleSearch` работает с выбранной публикацией и прекращает её session
 после отзыва. `Explorer` работает между ревизиями и может предлагать слова,
 когда публикаций ещё нет. Эти порты разделены по времени жизни, а не по названию
-алгоритма. Счётчики learner доступны в `stats().exploration`, дополнительные
+алгоритма. Счётчики обучения доступны в `stats().exploration`, дополнительные
 данные конкретной политики — в `stats().exploration.details`.
 
 Модели неизменяемы и разделяются через `Rc`, поэтому snapshot не копирует
@@ -365,7 +365,7 @@ let learner = Learner::default().with_explorer(HybridExplorer);
 за ограниченное время: принудительного прерывания пользовательского кода нет.
 
 По умолчанию timeout одного вызова Z3 — 1 секунда. Его можно изменить через
-`Learner::new(kernel, learner::LinearTreeFactory, search, Z3Solver::new(timeout), EnumeratingExplorer)`.
+`Learner::new(kernel, engine::LinearTreeFactory, search, Z3Solver::new(timeout), EnumeratingExplorer)`.
 Это внутренний cooperative timeout Z3: жёсткого process watchdog больше нет.
 Общий wall-бюджет проверяется между этапами. `solver_metrics().calls` считает
 вызовы adapter, включая Unknown и ошибки; `micros` включает построение задачи
@@ -377,9 +377,9 @@ let learner = Learner::default().with_explorer(HybridExplorer);
 ## Ограничения представления и политика поиска
 
 Общего ограничения на число символов алфавита нет; размеры sort layout проверяются
-на переполнение `usize`. `kernel::MAX_DIMENSION` ограничивает ранг текущего learner.
+на переполнение `usize`. `kernel::MAX_DIMENSION` ограничивает ранг текущего обучателя.
 Отдельный crate `gf2` поддерживает векторы и матрицы размерности от 0 до 64;
-ширина представления задаётся `gf2::Vector::CAPACITY`. Native learner пока ограничен
+ширина представления задаётся `gf2::Vector::CAPACITY`. Стандартный обучатель пока ограничен
 суммарным rank 63. Битовые индексы служебных bitmap поиска не являются векторами GF(2).
 Именованные константы в модулях поиска задают
 кванты работы, доли бюджетов, sampling windows и веса ранжирования. Эти веса
@@ -395,8 +395,8 @@ Learner использует `tracing` и не устанавливает гло
 обычный вывод примера и DOT модели — в stdout. По умолчанию включён уровень info.
 
 ```sh
-RUST_LOG=info,learner=debug cargo run --release -p vpl
-RUST_LOG=learner=trace cargo run --release -p vpl -- --dot model.dot
+RUST_LOG=info,engine=debug cargo run --release -p vpl
+RUST_LOG=engine=trace cargo run --release -p vpl -- --dot model.dot
 RUST_LOG=off cargo run --release -p vpl
 ```
 

@@ -1,8 +1,8 @@
 //! End-to-end public library checks with unknown visibility roles.
 
+use engine::ConditionalPolicy;
+use engine::{LearningConfig, learn, learn_indices};
 use kernel::{Alphabet, Role};
-use learner::ConditionalPolicy;
-use learner::{LearningConfig, learn, learn_indices};
 use std::time::Duration;
 
 fn config() -> LearningConfig {
@@ -217,15 +217,15 @@ fn borrowed_kernel_is_used_for_audits_and_later_model_prediction() {
         ..injected_config()
     };
 
-    let search = learner::FunctionSearch::new(|_: &learner::SearchStart<'_>| Ok(Vec::new()));
+    let search = engine::FunctionSearch::new(|_: &engine::SearchStart<'_>| Ok(Vec::new()));
     let result = {
         let mut oracle_calls = 0;
-        let result = learner::Learner::new(
+        let result = engine::Learner::new(
             &backend,
-            learner::LinearTreeFactory,
+            engine::LinearTreeFactory,
             search,
-            learner::Z3Solver::default(),
-            learner::EnumeratingExplorer,
+            engine::Z3Solver::default(),
+            engine::EnumeratingExplorer,
         )
         .learn_indices(
             1,
@@ -278,15 +278,15 @@ fn count_backend_failure_is_recorded_without_losing_paid_evidence() {
         ..injected_config()
     };
 
-    let search = learner::FunctionSearch::new(|_: &learner::SearchStart<'_>| Ok(Vec::new()));
+    let search = engine::FunctionSearch::new(|_: &engine::SearchStart<'_>| Ok(Vec::new()));
     let mut physical = 0;
 
-    let result = learner::Learner::new(
+    let result = engine::Learner::new(
         &backend,
-        learner::LinearTreeFactory,
+        engine::LinearTreeFactory,
         search,
-        learner::Z3Solver::default(),
-        learner::EnumeratingExplorer,
+        engine::Z3Solver::default(),
+        engine::EnumeratingExplorer,
     )
     .learn_indices(
         1,
@@ -313,11 +313,11 @@ struct RefutingSearch {
     starts: std::rc::Rc<std::cell::Cell<usize>>,
 }
 
-impl learner::CounterexampleSearch for RefutingSearch {
+impl engine::CounterexampleSearch for RefutingSearch {
     fn start(
         &mut self,
-        _: &learner::SearchStart<'_>,
-    ) -> Result<Box<dyn learner::SearchSession>, learner::SearchError> {
+        _: &engine::SearchStart<'_>,
+    ) -> Result<Box<dyn engine::SearchSession>, engine::SearchError> {
         self.starts.set(self.starts.get() + 1);
         Ok(Box::new(RefutingSession { used: false }))
     }
@@ -327,11 +327,11 @@ struct RefutingSession {
     used: bool,
 }
 
-impl learner::SearchSession for RefutingSession {
+impl engine::SearchSession for RefutingSession {
     fn step(
         &mut self,
-        view: &learner::SearchView<'_>,
-    ) -> Result<learner::SearchStep, learner::SearchError> {
+        view: &engine::SearchView<'_>,
+    ) -> Result<engine::SearchStep, engine::SearchError> {
         assert!(
             !self.used,
             "a refuted publication's session must not run again"
@@ -344,11 +344,11 @@ impl learner::SearchSession for RefutingSession {
             .find(|w| (view.cached)(w).is_none() && (view.predict)(w) != sparse_target(w));
 
         Ok(match word {
-            Some(word) => learner::SearchStep::Propose(learner::Proposal {
+            Some(word) => engine::SearchStep::Propose(engine::Proposal {
                 word,
-                kind: learner::ProbeKind::Custom,
+                kind: engine::ProbeKind::Custom,
             }),
-            None => learner::SearchStep::Exhausted,
+            None => engine::SearchStep::Exhausted,
         })
     }
 }
@@ -357,14 +357,14 @@ impl learner::SearchSession for RefutingSession {
 fn custom_search_produces_verified_counterexamples_and_stale_sessions_stop() {
     let starts = std::rc::Rc::new(std::cell::Cell::new(0));
 
-    let learner = learner::Learner::new(
+    let learner = engine::Learner::new(
         &kernel::ExactKernel,
-        learner::LinearTreeFactory,
+        engine::LinearTreeFactory,
         RefutingSearch {
             starts: starts.clone(),
         },
-        learner::Z3Solver::default(),
-        learner::EnumeratingExplorer,
+        engine::Z3Solver::default(),
+        engine::EnumeratingExplorer,
     );
 
     let result = learner
@@ -399,7 +399,7 @@ fn proposals_are_validated_deduplicated_and_not_mistaken_for_counterexamples() {
     let offered = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let seen = offered.clone();
 
-    let search = learner::FunctionSearch::new(move |input: &learner::SearchStart<'_>| {
+    let search = engine::FunctionSearch::new(move |input: &engine::SearchStart<'_>| {
         let word = (64..=96).rev().map(|len| vec![0; len]).find(|w| {
             (input.view.cached)(w).is_none() && (input.view.predict)(w) == w.len().is_multiple_of(2)
         });
@@ -416,12 +416,12 @@ fn proposals_are_validated_deduplicated_and_not_mistaken_for_counterexamples() {
 
     let calls = std::cell::RefCell::new(std::collections::BTreeMap::<Vec<usize>, usize>::new());
 
-    let result = learner::Learner::new(
+    let result = engine::Learner::new(
         &kernel::ExactKernel,
-        learner::LinearTreeFactory,
+        engine::LinearTreeFactory,
         search,
-        learner::Z3Solver::default(),
-        learner::EnumeratingExplorer,
+        engine::Z3Solver::default(),
+        engine::EnumeratingExplorer,
     )
     .learn_indices(
         1,
@@ -455,19 +455,19 @@ fn failed_optional_search_does_not_discard_a_working_model() {
     let starts = std::rc::Rc::new(std::cell::Cell::new(0));
     let seen = starts.clone();
 
-    let search = learner::FunctionSearch::new(move |_: &learner::SearchStart<'_>| {
+    let search = engine::FunctionSearch::new(move |_: &engine::SearchStart<'_>| {
         seen.set(seen.get() + 1);
-        Err(learner::SearchError::message(
+        Err(engine::SearchError::message(
             "scripted planner failure".into(),
         ))
     });
 
-    let result = learner::Learner::new(
+    let result = engine::Learner::new(
         &kernel::ExactKernel,
-        learner::LinearTreeFactory,
+        engine::LinearTreeFactory,
         search,
-        learner::Z3Solver::default(),
-        learner::EnumeratingExplorer,
+        engine::Z3Solver::default(),
+        engine::EnumeratingExplorer,
     )
     .learn_indices(
         1,
@@ -517,8 +517,8 @@ fn hybrid_runs_through_the_public_use_case_and_shares_the_paid_journal() {
         ..injected_config()
     };
 
-    let result = learner::Learner::default()
-        .with_explorer(learner::HybridExplorer)
+    let result = engine::Learner::default()
+        .with_explorer(engine::HybridExplorer)
         .learn_indices(
             1,
             |word| {
@@ -556,18 +556,18 @@ struct ScriptedExplorer {
     rejected: std::rc::Rc<std::cell::Cell<usize>>,
 }
 
-impl<'k> learner::Explorer<'k, model::LinearTreeAutomaton<'k, kernel::ExactKernel>>
+impl<'k> engine::Explorer<'k, model::LinearTreeAutomaton<'k, kernel::ExactKernel>>
     for ScriptedExplorer
 {
     fn start(
         &mut self,
-        input: &learner::ExplorationStart<'_>,
+        input: &engine::ExplorationStart<'_>,
     ) -> Result<
         Box<
-            dyn learner::ExplorationSession<'k, model::LinearTreeAutomaton<'k, kernel::ExactKernel>>
+            dyn engine::ExplorationSession<'k, model::LinearTreeAutomaton<'k, kernel::ExactKernel>>
                 + 'k,
         >,
-        learner::SearchError,
+        engine::SearchError,
     > {
         assert_eq!(input.initial_positive, Some([].as_slice()));
         self.starts.set(self.starts.get() + 1);
@@ -589,36 +589,36 @@ struct ScriptedExplorationSession {
     rejected: std::rc::Rc<std::cell::Cell<usize>>,
 }
 
-impl<'k> learner::ExplorationSession<'k, model::LinearTreeAutomaton<'k, kernel::ExactKernel>>
+impl<'k> engine::ExplorationSession<'k, model::LinearTreeAutomaton<'k, kernel::ExactKernel>>
     for ScriptedExplorationSession
 {
     fn step(
         &mut self,
-        corpus: &dyn learner::ExplorationCorpus<model::LinearTreeAutomaton<'k, kernel::ExactKernel>>,
-        _: &mut dyn FnMut(learner::ExplorationEvent<'_>),
-    ) -> Result<learner::SearchStep, learner::SearchError> {
+        corpus: &dyn engine::ExplorationCorpus<model::LinearTreeAutomaton<'k, kernel::ExactKernel>>,
+        _: &mut dyn FnMut(engine::ExplorationEvent<'_>),
+    ) -> Result<engine::SearchStep, engine::SearchError> {
         assert_eq!(corpus.labels().get(&Vec::new()), Some(&true));
         Ok(match self.word.take() {
-            Some(word) => learner::SearchStep::Propose(learner::Proposal {
+            Some(word) => engine::SearchStep::Propose(engine::Proposal {
                 word,
-                kind: learner::ProbeKind::Custom,
+                kind: engine::ProbeKind::Custom,
             }),
-            None => learner::SearchStep::Exhausted,
+            None => engine::SearchStep::Exhausted,
         })
     }
 
     fn feedback(
         &mut self,
-        feedback: learner::ExplorationFeedback<'_>,
-    ) -> Result<(), learner::SearchError> {
+        feedback: engine::ExplorationFeedback<'_>,
+    ) -> Result<(), engine::SearchError> {
         match feedback {
-            learner::ExplorationFeedback::Observed { .. } => {
+            engine::ExplorationFeedback::Observed { .. } => {
                 self.observed.set(self.observed.get() + 1)
             }
-            learner::ExplorationFeedback::Rejected { .. } => {
+            engine::ExplorationFeedback::Rejected { .. } => {
                 self.rejected.set(self.rejected.get() + 1)
             }
-            learner::ExplorationFeedback::PollFinished { .. } => (),
+            engine::ExplorationFeedback::PollFinished { .. } => (),
         }
         Ok(())
     }
@@ -645,7 +645,7 @@ fn a_user_explorer_replaces_hybrid_and_receives_actual_query_feedback() {
         conditional: ConditionalPolicy::Disabled,
         ..injected_config()
     };
-    let result = learner::Learner::default()
+    let result = engine::Learner::default()
         .with_explorer(explorer)
         .learn_indices(1, sparse_target, &[vec![]], &config)
         .unwrap();
@@ -677,7 +677,7 @@ fn invalid_user_exploration_is_disabled_without_querying_outside_the_alphabet() 
         conditional: ConditionalPolicy::Disabled,
         ..injected_config()
     };
-    let result = learner::Learner::default()
+    let result = engine::Learner::default()
         .with_explorer(explorer)
         .learn_indices(
             1,
@@ -706,8 +706,8 @@ fn adaptive_acquisition_rejects_an_extra_explorer_before_oracle_work() {
         adaptive_acq: true,
         ..injected_config()
     };
-    let result = learner::Learner::default()
-        .with_explorer(learner::HybridExplorer)
+    let result = engine::Learner::default()
+        .with_explorer(engine::HybridExplorer)
         .learn_indices(
             1,
             |_| {
@@ -720,7 +720,7 @@ fn adaptive_acquisition_rejects_an_extra_explorer_before_oracle_work() {
 
     assert!(matches!(
         result,
-        Err(learner::Error::InvalidLearningConfig {
+        Err(engine::Error::InvalidLearningConfig {
             field: "explorer",
             ..
         })
@@ -735,18 +735,18 @@ struct ColdExplorer {
 
 struct ColdSession(std::collections::VecDeque<Vec<usize>>);
 
-impl<'k> learner::Explorer<'k, model::LinearTreeAutomaton<'k, kernel::ExactKernel>>
+impl<'k> engine::Explorer<'k, model::LinearTreeAutomaton<'k, kernel::ExactKernel>>
     for ColdExplorer
 {
     fn start(
         &mut self,
-        input: &learner::ExplorationStart<'_>,
+        input: &engine::ExplorationStart<'_>,
     ) -> Result<
         Box<
-            dyn learner::ExplorationSession<'k, model::LinearTreeAutomaton<'k, kernel::ExactKernel>>
+            dyn engine::ExplorationSession<'k, model::LinearTreeAutomaton<'k, kernel::ExactKernel>>
                 + 'k,
         >,
-        learner::SearchError,
+        engine::SearchError,
     > {
         assert!(input.initial_positive.is_none());
         self.starts.set(self.starts.get() + 1);
@@ -758,20 +758,20 @@ impl<'k> learner::Explorer<'k, model::LinearTreeAutomaton<'k, kernel::ExactKerne
     }
 }
 
-impl<'k> learner::ExplorationSession<'k, model::LinearTreeAutomaton<'k, kernel::ExactKernel>>
+impl<'k> engine::ExplorationSession<'k, model::LinearTreeAutomaton<'k, kernel::ExactKernel>>
     for ColdSession
 {
     fn step(
         &mut self,
-        _: &dyn learner::ExplorationCorpus<model::LinearTreeAutomaton<'k, kernel::ExactKernel>>,
-        _: &mut dyn FnMut(learner::ExplorationEvent<'_>),
-    ) -> Result<learner::SearchStep, learner::SearchError> {
+        _: &dyn engine::ExplorationCorpus<model::LinearTreeAutomaton<'k, kernel::ExactKernel>>,
+        _: &mut dyn FnMut(engine::ExplorationEvent<'_>),
+    ) -> Result<engine::SearchStep, engine::SearchError> {
         Ok(match self.0.pop_front() {
-            Some(word) => learner::SearchStep::Propose(learner::Proposal {
+            Some(word) => engine::SearchStep::Propose(engine::Proposal {
                 word,
-                kind: learner::ProbeKind::Custom,
+                kind: engine::ProbeKind::Custom,
             }),
-            None => learner::SearchStep::Exhausted,
+            None => engine::SearchStep::Exhausted,
         })
     }
 }
@@ -779,12 +779,12 @@ impl<'k> learner::ExplorationSession<'k, model::LinearTreeAutomaton<'k, kernel::
 fn cold_learner(
     words: Vec<Vec<usize>>,
     starts: std::rc::Rc<std::cell::Cell<usize>>,
-) -> learner::Learner<'static, kernel::ExactKernel, inference::LinearTreeFactory> {
-    learner::Learner::new(
+) -> engine::Learner<'static, kernel::ExactKernel, inference::LinearTreeFactory> {
+    engine::Learner::new(
         &kernel::ExactKernel,
-        learner::LinearTreeFactory,
-        learner::DirectedSearch,
-        learner::Z3Solver::default(),
+        engine::LinearTreeFactory,
+        engine::DirectedSearch,
+        engine::Z3Solver::default(),
         ColdExplorer { words, starts },
     )
 }
@@ -837,12 +837,12 @@ fn cold_search_exhaustion_and_invalid_words_are_typed_outcomes_without_oracle_ca
         if exhausted {
             assert!(matches!(
                 result.stop_reason(),
-                learner::Termination::Stopped(learner::StopReason::BootstrapExhausted)
+                engine::Termination::Stopped(engine::StopReason::BootstrapExhausted)
             ));
         } else {
             assert!(matches!(
                 result.stop_reason(),
-                learner::Termination::Failed(learner::RunError::Bootstrap { .. })
+                engine::Termination::Failed(engine::RunError::Bootstrap { .. })
             ));
         }
     }
@@ -891,7 +891,7 @@ fn default_bootstrap_exhausts_its_length_bound_without_oversized_queries() {
         ..injected_config()
     };
     let mut calls = Vec::new();
-    let result = learner::Learner::default()
+    let result = engine::Learner::default()
         .learn_indices(
             2,
             |word| {
@@ -906,19 +906,19 @@ fn default_bootstrap_exhausts_its_length_bound_without_oversized_queries() {
     assert_eq!(calls, vec![vec![], vec![0], vec![1]]);
     assert!(matches!(
         result.stop_reason(),
-        learner::Termination::Stopped(learner::StopReason::BootstrapExhausted)
+        engine::Termination::Stopped(engine::StopReason::BootstrapExhausted)
     ));
 }
 
 #[test]
 fn a_bootstrap_factory_failure_preserves_its_concrete_cause_without_querying() {
     let mut calls = 0;
-    let result = learner::Learner::new(
+    let result = engine::Learner::new(
         &kernel::ExactKernel,
-        learner::LinearTreeFactory,
-        learner::DirectedSearch,
-        learner::Z3Solver::default(),
-        learner::HybridExplorer,
+        engine::LinearTreeFactory,
+        engine::DirectedSearch,
+        engine::Z3Solver::default(),
+        engine::HybridExplorer,
     )
     .learn_indices(
         1,
@@ -931,14 +931,13 @@ fn a_bootstrap_factory_failure_preserves_its_concrete_cause_without_querying() {
     )
     .unwrap();
 
-    let learner::Termination::Failed(learner::RunError::Bootstrap { source }) =
-        result.stop_reason()
+    let engine::Termination::Failed(engine::RunError::Bootstrap { source }) = result.stop_reason()
     else {
         panic!("a positive-only explorer cannot start cold");
     };
 
     let cause = source
-        .downcast_ref::<learner::SearchError>()
+        .downcast_ref::<engine::SearchError>()
         .expect("cold-search failure preserves the selected policy's error");
 
     assert!(cause.to_string().contains("verified positive word"));
@@ -946,7 +945,7 @@ fn a_bootstrap_factory_failure_preserves_its_concrete_cause_without_querying() {
 }
 
 #[test]
-fn the_public_learner_fits_a_low_rank_language_over_large_alphabets() -> learner::Result<()> {
+fn the_public_learner_fits_a_low_rank_language_over_large_alphabets() -> engine::Result<()> {
     let config = LearningConfig {
         mq: 1_000,
         workers: Some(2),

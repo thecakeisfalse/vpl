@@ -1,7 +1,7 @@
 //! Checked failures across the kernel/learner seam.
 
+use engine::{Error, Learner, LearningConfig};
 use kernel::Alphabet;
-use learner::{Error, Learner, LearningConfig};
 use std::error::Error as _;
 
 #[test]

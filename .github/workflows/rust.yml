@@ -41,15 +41,15 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all -- --check
 
-      - name: Check learner without Z3
+      - name: Check engine without Z3
         run: |
-          cargo tree -p vpl-learner --no-default-features --locked --edges normal,build --prefix none > "$RUNNER_TEMP/learner-dependencies.txt"
-          if grep -Eq '^z3(-sys)? v' "$RUNNER_TEMP/learner-dependencies.txt"; then
-            echo "Solver-independent learner depends on Z3"
+          cargo tree -p vpl-engine --no-default-features --locked --edges normal,build --prefix none > "$RUNNER_TEMP/engine-dependencies.txt"
+          if grep -Eq '^z3(-sys)? v' "$RUNNER_TEMP/engine-dependencies.txt"; then
+            echo "Solver-independent engine depends on Z3"
             exit 1
           fi
-          cargo clippy -p vpl-learner --no-default-features --all-targets --locked -- -D warnings
-          cargo test -p vpl-learner --no-default-features --locked
+          cargo clippy -p vpl-engine --no-default-features --all-targets --locked -- -D warnings
+          cargo test -p vpl-engine --no-default-features --locked
 
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets --all-features --locked --features z3/gh-release -- -D warnings

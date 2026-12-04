@@ -1,6 +1,6 @@
 //! Semantic regression gate for the public learner, independent of model layout.
 
-use learner::{HybridExplorer, Learner, LearningConfig, Termination};
+use engine::{HybridExplorer, Learner, LearningConfig, Termination};
 use std::time::Duration;
 
 #[derive(Clone, Copy, Debug)]
