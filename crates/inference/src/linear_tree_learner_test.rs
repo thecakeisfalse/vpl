@@ -1,5 +1,6 @@
 use super::*;
-use crate::FitLimits;
+use crate::tree::Arena;
+use crate::{EnumerationStep, FitLimits, TermEnumeration};
 use kernel::ExactKernel;
 use model::TreeAutomaton;
 use std::{

@@ -11,18 +11,28 @@ fn unary_search_preserves_steps_and_uses_every_instruction() -> Result<()> {
     let ops = [Op::E(0), Op::I(0, 0)];
     let mut cursor = Cursor::new(&ops, 1, &basis)?;
 
-    for expected in [None, Some(epsilon), None, Some(atom), Some(two)] {
-        assert_eq!(cursor.step(&mut arena)?, Some(expected));
+    for expected in [
+        EnumerationStep::Pending,
+        EnumerationStep::Term(epsilon),
+        EnumerationStep::Pending,
+        EnumerationStep::Term(atom),
+        EnumerationStep::Term(two),
+    ] {
+        assert_eq!(cursor.step(&mut arena)?, expected);
     }
 
-    assert_eq!(cursor.step(&mut arena)?, None);
-    assert_eq!(cursor.step(&mut arena)?, None);
+    assert_eq!(cursor.step(&mut arena)?, EnumerationStep::Exhausted);
+    assert_eq!(cursor.step(&mut arena)?, EnumerationStep::Exhausted);
 
     let mut cursor = Cursor::new(&ops, 2, &basis)?;
     let mut roots = vec![];
 
-    while let Some(step) = cursor.step(&mut arena)? {
-        roots.extend(step);
+    loop {
+        match cursor.step(&mut arena)? {
+            EnumerationStep::Term(term) => roots.push(term),
+            EnumerationStep::Pending => (),
+            EnumerationStep::Exhausted => break,
+        }
     }
 
     assert_eq!(roots, [atom, two, three]);
@@ -55,8 +65,12 @@ fn binary_assignments_keep_sort_and_last_argument_changes_first() -> Result<()> 
     let mut cursor = Cursor::new(&[pair, Op::E(0), Op::E(1)], 1, &basis)?;
     let mut roots = vec![];
 
-    while let Some(step) = cursor.step(&mut arena)? {
-        roots.extend(step);
+    loop {
+        match cursor.step(&mut arena)? {
+            EnumerationStep::Term(term) => roots.push(term),
+            EnumerationStep::Pending => (),
+            EnumerationStep::Exhausted => break,
+        }
     }
 
     assert_eq!(roots, expected);

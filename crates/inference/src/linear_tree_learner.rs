@@ -1,11 +1,10 @@
 //! GF(2) fitting, refinement and rank evidence for a fixed visibility partition.
 
 use crate::error::{Error, Failure, Limit};
-use crate::term_enumeration::Cursor;
-use crate::tree::{Arena, Id, Op, Result, signature, wm_op};
+use crate::tree::{Id, Op, Result, signature, wm_op};
 use crate::{
-    Basis, EnumerationStep, FitEvent, Observations, RankCertificate, RecoveryAdapter,
-    RefinementKind, TermDomain, TermEnumeration, TreeLearner, TreeLearnerFactory, VpaTreeLearning,
+    Basis, Enumeration, FitEvent, Observations, RankCertificate, RecoveryAdapter, RefinementKind,
+    TermDomain, TreeLearner, TreeLearnerFactory, VpaTreeLearning,
 };
 use kernel::{Kernel, MAX_DIMENSION, Role};
 use model::{LinearTreeAutomaton, TreeAutomaton};
@@ -237,37 +236,7 @@ impl LinearTreeLearner {
             .into_iter()
             .filter(|&op| self.basis.domain == TermDomain::General || wm_op(op))
             .collect();
-        Ok(Enumeration {
-            cursor: Cursor::new(&ops, level, &self.basis.representatives)?,
-        })
-    }
-}
-
-/// Opaque constructor enumeration over a basis snapshot.
-pub struct Enumeration {
-    cursor: Cursor,
-}
-
-impl Enumeration {
-    /// Perform one bounded administrative or term-producing step.
-    ///
-    /// # Errors
-    /// Returns bounded arena-construction or enumeration failures.
-    ///
-    /// # Panics
-    /// The arena must be the same one that owns the basis term handles.
-    pub fn step(&mut self, arena: &mut Arena) -> Result<EnumerationStep> {
-        Ok(match self.cursor.step(arena)? {
-            None => EnumerationStep::Exhausted,
-            Some(None) => EnumerationStep::Pending,
-            Some(Some(term)) => EnumerationStep::Term(term),
-        })
-    }
-}
-
-impl TermEnumeration for Enumeration {
-    fn step(&mut self, arena: &mut Arena) -> Result<EnumerationStep> {
-        Self::step(self, arena)
+        Enumeration::new(&ops, level, &self.basis.representatives)
     }
 }
 

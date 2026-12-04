@@ -2,6 +2,7 @@
 
 use crate::error::{Error, Failure, Limit};
 use crate::tree::{Arena, Id, Op, Result};
+use crate::{EnumerationStep, TermEnumeration};
 use kernel::MAX_DIMENSION;
 
 #[derive(Clone, Debug)]
@@ -137,17 +138,16 @@ impl Cursor {
         Ok(())
     }
 
-    /// Advance one original enumeration step in the supplied arena.
-    /// None means exhaustion; Some(None) means an administrative step.
+    /// Advance one bounded step, yielding a term, administrative progress or exhaustion.
     ///
     /// # Errors
     /// Returns bounded arena-construction or enumeration failures.
     ///
     /// # Panics
     /// The retained representatives must belong to the supplied arena.
-    pub fn step(&mut self, a: &mut Arena) -> Result<Option<Option<Id>>> {
+    pub fn step(&mut self, a: &mut Arena) -> Result<EnumerationStep> {
         if self.done {
-            return Ok(None);
+            return Ok(EnumerationStep::Exhausted);
         }
 
         if let Some(ds) = self.assignments.as_mut() {
@@ -187,7 +187,7 @@ impl Cursor {
                 self.advance_shape()?;
             }
 
-            return Ok(Some(Some(root)));
+            return Ok(EnumerationStep::Term(root));
         }
 
         let mut seen = vec![false; self.shapes.len()];
@@ -219,7 +219,13 @@ impl Cursor {
             self.advance_shape()?;
         }
 
-        Ok(Some(None))
+        Ok(EnumerationStep::Pending)
+    }
+}
+
+impl TermEnumeration for Cursor {
+    fn step(&mut self, arena: &mut Arena) -> Result<EnumerationStep> {
+        Self::step(self, arena)
     }
 }
 

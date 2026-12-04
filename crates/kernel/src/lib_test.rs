@@ -1,9 +1,9 @@
 //! Public checks of the kernel operations used by the learner.
 
-use kernel::Role;
 use kernel::count_constraints::{CountConstraints, Cursor};
 use kernel::gf2::{dot, invert_rows, linear_combination};
 use kernel::{Alphabet, Error};
+use kernel::{Role, RoleStep};
 
 #[test]
 fn alphabet_supports_atomic_enums_and_reports_invalid_inputs() {
@@ -65,8 +65,8 @@ fn count_limits_empty_alphabet_and_fractional_pivots() {
 
     let mut cursor = Cursor::new(&empty);
 
-    assert_eq!(cursor.step(&empty).unwrap(), Some(Some(vec![])));
-    assert_eq!(cursor.step(&empty).unwrap(), None);
+    assert_eq!(cursor.step(&empty).unwrap(), RoleStep::Candidate(vec![]));
+    assert_eq!(cursor.step(&empty).unwrap(), RoleStep::Exhausted);
 
     let mut kernel = CountConstraints::new(2).unwrap();
 
@@ -76,11 +76,11 @@ fn count_limits_empty_alphabet_and_fractional_pivots() {
 
     assert_eq!(
         cursor.step(&kernel).unwrap(),
-        Some(Some(vec![Role::Internal, Role::Internal]))
+        RoleStep::Candidate(vec![Role::Internal, Role::Internal])
     );
-    assert_eq!(cursor.step(&kernel).unwrap(), Some(None));
-    assert_eq!(cursor.step(&kernel).unwrap(), Some(None));
-    assert_eq!(cursor.step(&kernel).unwrap(), None);
+    assert_eq!(cursor.step(&kernel).unwrap(), RoleStep::Pending);
+    assert_eq!(cursor.step(&kernel).unwrap(), RoleStep::Pending);
+    assert_eq!(cursor.step(&kernel).unwrap(), RoleStep::Exhausted);
 }
 
 #[test]

@@ -1,19 +1,8 @@
 //! Replaceable computations over the fixed indexed-role / packed GF(2) contract.
 
 use crate::Result;
-use crate::Role;
+use crate::{Role, RoleStep};
 use std::{cell::RefCell, fmt::Debug, rc::Rc};
-
-/// One bounded role-enumeration transition.
-#[derive(Debug, PartialEq, Eq)]
-pub enum RoleStep {
-    /// A role per alphabet symbol: internal, call or return.
-    Candidate(Vec<Role>),
-    /// One assignment was examined without producing a candidate.
-    Pending,
-    /// This scan has enumerated its current count space.
-    Exhausted,
-}
 
 /// Independent scan of a count space; observations must remain visible to it.
 pub trait RoleScan {
@@ -117,11 +106,7 @@ struct ExactScan {
 
 impl RoleScan for ExactScan {
     fn step(&mut self) -> Result<RoleStep> {
-        Ok(match self.cursor.step(&self.space.borrow())? {
-            None => RoleStep::Exhausted,
-            Some(None) => RoleStep::Pending,
-            Some(Some(roles)) => RoleStep::Candidate(roles),
-        })
+        self.cursor.step(&self.space.borrow())
     }
 }
 

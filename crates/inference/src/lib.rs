@@ -19,8 +19,9 @@ pub use error::{Error, Limit};
 pub use roles::{RoleBound, RoleGuard, RoleProblem, RoleSolver, SolveOutcome, SolverError};
 
 pub use basis::{Basis, TermDomain};
-pub use linear_tree_learner::{Enumeration, LinearTreeFactory, LinearTreeLearner};
+pub use linear_tree_learner::{LinearTreeFactory, LinearTreeLearner};
 pub use rank_certificates::RankCertificate;
+pub use term_enumeration::Cursor as Enumeration;
 pub use tree_learner::{
     EnumerationStep, FitEvent, FitLimits, Observations, RecoveryAdapter, RefinementKind,
     TermEnumeration, TreeLearner, TreeLearnerFactory, TreeProposal, VpaTreeLearning, propose,
