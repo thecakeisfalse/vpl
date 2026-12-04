@@ -64,6 +64,12 @@ fn one_tree_evaluator_supports_linear_and_tabular_states() {
 
         assert_eq!(accepts_length(&linear, length).unwrap(), expected);
         assert_eq!(accepts_length(&Tabular, length).unwrap(), expected);
+
+        let word_model = crate::VpaHypothesis::from_automaton(vec![Role::Internal], Tabular);
+        assert_eq!(
+            word_model.accepts_indices(&vec![0; length]).unwrap(),
+            expected
+        );
     }
 
     assert!(matches!(

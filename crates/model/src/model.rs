@@ -22,9 +22,9 @@ pub struct ModelData {
     pub final_vector: u64,
 }
 
-/// Immutable GF(2) representation, checked with its borrowed kernel.
+/// A word-language hypothesis pairing a visibility map with a tree automaton.
 /// Its language need not equal a membership oracle used by a learner.
-/// The caller owns the kernel; a model cannot outlive that borrow.
+/// A borrowed implementation keeps its mathematical backend alive through its type.
 ///
 /// ```compile_fail
 /// use kernel::ExactKernel;
@@ -41,14 +41,14 @@ pub struct ModelData {
 /// assert!(!model.accepts_indices(&[]).expect("empty word is in the alphabet"));
 /// ```
 #[derive(Debug, serde::Serialize)]
-#[serde(bound(serialize = ""))]
-pub struct Model<'k, K: Kernel> {
+#[serde(bound(serialize = "A: serde::Serialize"))]
+pub struct VpaHypothesis<A> {
     roles: Vec<Role>,
     #[serde(flatten)]
-    automaton: LinearTreeAutomaton<'k, K>,
+    automaton: A,
 }
 
-impl<'k, K: Kernel> Model<'k, K> {
+impl<'k, K: Kernel> VpaHypothesis<LinearTreeAutomaton<'k, K>> {
     /// Check visibility roles and the complete linear tree representation.
     pub fn new(kernel: &'k K, data: ModelData) -> Result<Self> {
         let ModelData {
@@ -68,11 +68,6 @@ impl<'k, K: Kernel> Model<'k, K> {
         )?;
 
         Ok(Self { roles, automaton })
-    }
-
-    /// The tree automaton interpreted by this word-language hypothesis.
-    pub fn automaton(&self) -> &LinearTreeAutomaton<'k, K> {
-        &self.automaton
     }
 
     /// Construct the empty language using the supplied mathematical implementation.
@@ -95,30 +90,6 @@ impl<'k, K: Kernel> Model<'k, K> {
         };
 
         Self::new(kernel, data)
-    }
-
-    /// Predict membership after checking the word's alphabet size.
-    pub fn accepts(&self, word: &Word) -> Result<bool> {
-        word.check_alphabet(self.alphabet_size())?;
-        self.accepts_indices(word.as_indices())
-    }
-
-    /// Predict membership after validating every compact symbol index.
-    pub fn accepts_indices(&self, indices: &[usize]) -> Result<bool> {
-        if let Some(position) = indices.iter().position(|&i| i >= self.alphabet_size()) {
-            return Err(kernel::Error::UnknownSymbol { position }.into());
-        }
-        Ok(self.predict(indices))
-    }
-
-    /// Size of the ordered alphabet used for this model.
-    pub fn alphabet_size(&self) -> usize {
-        self.roles.len()
-    }
-
-    /// Inferred roles in the caller's original alphabet order.
-    pub fn roles(&self) -> &[Role] {
-        &self.roles
     }
 
     /// Total GF(2) rank, distinct from an explicit VPA state count.
@@ -154,51 +125,53 @@ impl<'k, K: Kernel> Model<'k, K> {
     pub(crate) fn apply(&self, operation: Op, left: u64, right: u64) -> u64 {
         self.automaton.apply(operation, left, right)
     }
+}
 
-    fn predict(&self, w: &[usize]) -> bool {
-        if self.automaton.dimensions()[1] == 0 {
-            return false;
-        }
-
-        let mut s = 0;
-        let mut v = self.apply(Op::E(0), 0, 0);
-        let mut g = (0..self.automaton.dimensions()[1])
-            .map(|i| 1 << i)
-            .collect::<Vec<u64>>();
-        let mut stack = vec![];
-
-        for &a in w {
-            match self.roles[a] {
-                Role::Internal => v = self.apply(Op::I(s, a), v, 0),
-                Role::Call => {
-                    let j = (0..self.automaton.dimensions()[2 * (a + 1) + 1])
-                        .map(|i| self.apply(Op::K(s, a), v, 1 << i))
-                        .collect::<Vec<_>>();
-
-                    stack.push((s, v, g.clone(), a));
-                    g = j.iter().map(|&x| self.kernel().combine(x, &g)).collect();
-                    s = a + 1;
-                    v = self.apply(Op::E(s), 0, 0);
-                }
-                Role::Return => {
-                    if let Some((s0, v0, g0, c)) = stack.pop() {
-                        v = self.apply(Op::P(s0, c, a), v0, v);
-                        s = s0;
-                        g = g0;
-                    } else {
-                        debug_assert_eq!(s, 0);
-                        v = self.apply(Op::D(a), v, 0);
-                    }
-                }
-            }
-        }
-
-        self.kernel().dot(
-            self.kernel().combine(self.apply(Op::U(s), v, 0), &g),
-            self.automaton.final_vector(),
-        )
+impl<A: crate::TreeAutomaton<Error = Error>> VpaHypothesis<A> {
+    /// Attach an automaton to the ordered visibility map used to interpret words.
+    /// The caller must supply an automaton for this map's canonical signature.
+    pub fn from_automaton(roles: Vec<Role>, automaton: A) -> Self {
+        Self { roles, automaton }
     }
 
+    /// The selected tree automaton, retaining its concrete representation.
+    pub fn automaton(&self) -> &A {
+        &self.automaton
+    }
+
+    /// Consume the word wrapper, returning the selected tree representation.
+    pub fn into_automaton(self) -> A {
+        self.automaton
+    }
+
+    /// Predict membership after checking the word's alphabet size.
+    pub fn accepts(&self, word: &Word) -> Result<bool> {
+        word.check_alphabet(self.alphabet_size())?;
+        self.accepts_indices(word.as_indices())
+    }
+
+    /// Predict membership after validating every compact symbol index.
+    pub fn accepts_indices(&self, indices: &[usize]) -> Result<bool> {
+        crate::Eta::new(&self.roles)
+            .accepts(&self.automaton, indices)
+            .map_err(|error| match error {
+                crate::EncodingError::Symbol(error) => Error::Kernel(error),
+                crate::EncodingError::Transition(error) => error,
+            })
+    }
+
+    /// Size of the ordered alphabet used for this model.
+    pub fn alphabet_size(&self) -> usize {
+        self.roles.len()
+    }
+
+    /// Inferred roles in the caller's original alphabet order.
+    pub fn roles(&self) -> &[Role] {
+        &self.roles
+    }
+}
+
+impl<A: serde::Serialize> VpaHypothesis<A> {
     /// Serialize the model data as JSON.
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).expect("model fields are serializable")

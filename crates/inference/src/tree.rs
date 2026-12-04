@@ -607,69 +607,12 @@ impl Arena {
     /// # Errors
     /// Rejects out-of-alphabet symbols and bounded arena construction failures.
     pub fn encode(&mut self, w: &[usize], roles: &[Role]) -> Result<Id> {
-        let mut matches = vec![None; w.len()];
-        let mut stack = vec![];
-
-        for (i, &a) in w.iter().enumerate() {
-            match roles.get(a) {
-                Some(Role::Call) => stack.push(i),
-                Some(Role::Return) => {
-                    if let Some(j) = stack.pop() {
-                        matches[j] = Some(i);
-                    }
-                }
-                Some(Role::Internal) => (),
-                _ => return Err(Failure::UnknownSymbolOrRole.into()),
-            }
-        }
-
-        fn go(
-            a: &mut Arena,
-            w: &[usize],
-            roles: &[Role],
-            ms: &[Option<usize>],
-            range: std::ops::Range<usize>,
-            s: usize,
-            full: bool,
-        ) -> Result<Id> {
-            let mut t = a.add(Op::E(s), &[])?;
-            let mut i = range.start;
-            let hi = range.end;
-
-            while i < hi {
-                let c = w[i];
-
-                match roles[c] {
-                    Role::Internal => t = a.add(Op::I(s, c), &[t])?,
-                    Role::Return => {
-                        if s != 0 {
-                            return Err(Failure::Invariant {
-                                operation: "body bottom return",
-                            }
-                            .into());
-                        }
-
-                        t = a.add(Op::D(c), &[t])?;
-                    }
-                    Role::Call => {
-                        if let Some(j) = ms[i].filter(|&j| j < hi) {
-                            let u = go(a, w, roles, ms, i + 1..j, c + 1, false)?;
-                            t = a.add(Op::P(s, c, w[j]), &[t, u])?;
-                            i = j;
-                        } else {
-                            let u = go(a, w, roles, ms, i + 1..hi, c + 1, true)?;
-                            return a.add(Op::K(s, c), &[t, u]);
-                        }
-                    }
-                }
-
-                i += 1;
-            }
-
-            if full { a.add(Op::U(s), &[t]) } else { Ok(t) }
-        }
-
-        go(self, w, roles, &matches, 0..w.len(), 0, true)
+        model::Eta::new(roles)
+            .fold(w, |operation, children| self.add(operation, children))
+            .map_err(|error| match error {
+                model::EncodingError::Symbol(_) => Error::from(Failure::UnknownSymbolOrRole),
+                model::EncodingError::Transition(error) => error,
+            })
     }
 
     fn collect_subtrees(&self, t: Id, seen: &mut BTreeSet<Id>, out: &mut Vec<Id>) {
