@@ -104,11 +104,6 @@ impl<A: TreeAutomaton> LearningResult<A> {
         &self.seeds
     }
 
-    /// JSON for the seed, recovery and context diagnostics.
-    pub fn seed_report_json(&self) -> String {
-        self.seeds.json()
-    }
-
     /// Actual paid labels, ordered lexicographically by compact word indices.
     pub fn transcript(&self) -> &BTreeMap<Vec<usize>, bool> {
         &self.outcome.raw

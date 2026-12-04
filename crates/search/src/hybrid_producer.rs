@@ -1,5 +1,6 @@
 //! Target-blind, bounded, lazy raw proposals. This module never obtains labels.
 
+use crate::{advance_word, words::join};
 use std::{
     collections::{BTreeMap, VecDeque},
     ops::Range,
@@ -7,13 +8,13 @@ use std::{
 };
 
 #[derive(Clone, Debug)]
-pub struct Proposal {
-    pub word: Vec<usize>,
-    pub source: Source,
+pub(super) struct Proposal {
+    pub(super) word: Vec<usize>,
+    pub(super) source: Source,
 }
 
 #[derive(Clone, Copy, Debug, serde::Serialize)]
-pub enum Kind {
+pub(super) enum Kind {
     Edit,
     Replace,
     Literal,
@@ -21,7 +22,7 @@ pub enum Kind {
 }
 
 #[derive(Clone, Copy, Debug, serde::Serialize)]
-pub enum Source {
+pub(super) enum Source {
     Mutation(Kind),
     Shortlex,
 }
@@ -93,7 +94,7 @@ pub(super) struct ProducerStats {
     fragments: usize,
 }
 
-pub struct Producer {
+pub(super) struct Producer {
     alphabet: usize,
     word_cap: usize,
     words: Vec<Rc<[usize]>>,
@@ -109,7 +110,7 @@ pub struct Producer {
     short_done: bool,
     turn: Turn,
     max_len: usize,
-    pub observed: usize,
+    pub(super) observed: usize,
     generated: usize,
     length_skips: usize,
 }
@@ -124,7 +125,7 @@ impl Producer {
         }
     }
 
-    pub fn new(alphabet: usize, word_cap: usize, seed: &[usize]) -> Self {
+    pub(super) fn new(alphabet: usize, word_cap: usize, seed: &[usize]) -> Self {
         let mut p = Self {
             alphabet,
             word_cap,
@@ -145,7 +146,7 @@ impl Producer {
             length_skips: 0,
         };
 
-        p.short_done = !p.advance_shortlex();
+        p.short_done = !advance_word(&mut p.shortlex, p.alphabet, p.word_cap);
 
         let empty: Rc<[usize]> = Rc::from([]);
 
@@ -155,30 +156,7 @@ impl Producer {
         p
     }
 
-    fn advance_shortlex(&mut self) -> bool {
-        if self.alphabet == 0 {
-            return false;
-        }
-
-        for s in self.shortlex.iter_mut().rev() {
-            *s += 1;
-
-            if *s < self.alphabet {
-                return true;
-            }
-
-            *s = 0;
-        }
-
-        if self.shortlex.len() == self.word_cap {
-            return false;
-        }
-
-        self.shortlex.insert(0, 0);
-        true
-    }
-
-    pub fn begin_positive(&mut self, w: &[usize]) -> bool {
+    pub(super) fn begin_positive(&mut self, w: &[usize]) -> bool {
         if self.ingest.is_some() {
             return false;
         }
@@ -195,7 +173,7 @@ impl Producer {
         true
     }
 
-    pub fn ingesting(&self) -> bool {
+    pub(super) fn ingesting(&self) -> bool {
         self.ingest.is_some()
     }
 
@@ -288,19 +266,10 @@ impl Producer {
     }
 
     fn materialize(&mut self, parts: &[&[usize]], source: Source) -> Option<Proposal> {
-        let Some(n) = parts
-            .iter()
-            .try_fold(0usize, |n, part| n.checked_add(part.len()))
-            .filter(|&n| n <= self.word_cap)
-        else {
+        let Some(word) = join(parts, self.word_cap) else {
             self.length_skips += 1;
             return None;
         };
-        let mut word = Vec::with_capacity(n);
-
-        for part in parts {
-            word.extend_from_slice(part);
-        }
 
         self.generated += 1;
         Some(Proposal { word, source })
@@ -354,7 +323,7 @@ impl Producer {
         }
     }
 
-    pub fn step(&mut self) -> Option<Proposal> {
+    pub(super) fn step(&mut self) -> Option<Proposal> {
         let turn = self.turn;
 
         self.turn = turn.next();
@@ -367,7 +336,7 @@ impl Producer {
             Turn::Mutation => self.mutation_step(),
             Turn::Shortlex if !self.short_done => {
                 let w = self.shortlex.clone();
-                self.short_done = !self.advance_shortlex();
+                self.short_done = !advance_word(&mut self.shortlex, self.alphabet, self.word_cap);
                 self.materialize(&[&w], Source::Shortlex)
             }
             Turn::Shortlex => None,

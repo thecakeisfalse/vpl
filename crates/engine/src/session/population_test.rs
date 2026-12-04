@@ -34,7 +34,7 @@ fn portfolio(
 }
 
 fn rejecting() -> Hyp<'static, kernel::ExactKernel> {
-    Hyp::zero_with_kernel(1, &kernel::ExactKernel)
+    crate::fixtures::rejecting(1)
 }
 
 #[test]

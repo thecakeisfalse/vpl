@@ -1,7 +1,7 @@
 //! Bounded seedless acquisition over anonymous symbol IDs and paid labels.
 //! Patterns are proposals only: every admitted anchor is verified by `ask`.
 
-use crate::Error;
+use crate::{Error, words::join};
 use std::collections::BTreeSet;
 
 const UNARY_PATTERN_LIMIT: usize = 32;
@@ -58,24 +58,6 @@ struct Candidate {
     word: Vec<usize>,
     separator: Option<usize>,
     wrapper: Option<(usize, usize)>,
-}
-
-fn join(parts: &[&[usize]], limit: usize) -> Option<Vec<usize>> {
-    let size = parts
-        .iter()
-        .try_fold(0usize, |sum, part| sum.checked_add(part.len()))?;
-
-    if size > limit {
-        return None;
-    }
-
-    let mut word = Vec::with_capacity(size);
-
-    for part in parts {
-        word.extend_from_slice(part);
-    }
-
-    Some(word)
 }
 
 fn proposal(word: Option<Vec<usize>>) -> Option<Candidate> {

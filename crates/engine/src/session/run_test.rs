@@ -1,6 +1,5 @@
 use super::*;
 use crate::session::Shared;
-use inference::hypothesis::Hyp;
 use kernel::Role;
 use kernel::count_constraints::CountConstraints;
 use std::time::Duration;
@@ -36,7 +35,7 @@ mod rank_recovery_tests {
 
         {
             let mut runtime = rt.borrow_mut();
-            let basis = runtime.slots[0].basis.snapshot();
+            let basis = runtime.slots[0].basis.clone();
 
             runtime.slots.push(Slot {
                 branch: CONDITIONAL_BRANCH,
@@ -51,7 +50,7 @@ mod rank_recovery_tests {
             for id in 0..runtime.slots.len() {
                 runtime
                     .slots
-                    .publish(id, Hyp::zero_with_kernel(1, &::kernel::ExactKernel))
+                    .publish(id, crate::fixtures::rejecting(1))
                     .unwrap();
                 workers
                     .start(&mut runtime.slots, id, Box::pin(std::future::pending()))
@@ -192,7 +191,7 @@ mod rank_recovery_tests {
                 rt.clone(),
                 0,
                 1,
-                inference::LinearTreeLearner::from_basis(rt.borrow().slots[0].basis.snapshot()),
+                inference::LinearTreeLearner::from_basis(rt.borrow().slots[0].basis.clone()),
             ));
             let mut cx = Context::from_waker(Waker::noop());
 
@@ -232,7 +231,7 @@ mod rank_recovery_tests {
             rt.clone(),
             0,
             2,
-            inference::LinearTreeLearner::from_basis(rt.borrow().slots[0].basis.snapshot()),
+            inference::LinearTreeLearner::from_basis(rt.borrow().slots[0].basis.clone()),
         ));
         let mut cx = Context::from_waker(Waker::noop());
         let mut refuted = false;
@@ -310,7 +309,7 @@ mod rank_recovery_tests {
             rt.clone(),
             0,
             4,
-            inference::LinearTreeLearner::from_basis(rt.borrow().slots[0].basis.snapshot()),
+            inference::LinearTreeLearner::from_basis(rt.borrow().slots[0].basis.clone()),
         ));
         let mut cx = Context::from_waker(Waker::noop());
         let mut clause = None;

@@ -462,7 +462,10 @@ pub fn search_adaptive_with_kernel<K: Kernel>(
         for factor in &factors {
             matrix_work += 1;
 
-            if let Some(word) = join(&contexts[context].0, factor, &contexts[context].1, MAX_WORD) {
+            if let Some(word) = join(
+                &[&contexts[context].0, factor, &contexts[context].1],
+                MAX_WORD,
+            ) {
                 needed += usize::from(oracle.label(&word).is_none());
             }
         }
@@ -486,7 +489,7 @@ pub fn search_adaptive_with_kernel<K: Kernel>(
 
             let (left, right) = &contexts[context];
 
-            if let Some(word) = join(left, &factors[factor], right, MAX_WORD)
+            if let Some(word) = join(&[left, &factors[factor], right], MAX_WORD)
                 && let Some(answer) = oracle.ask(word, QueryPhase::Matrix, hyp)
             {
                 known[factor][context / BITS_PER_WORD] |= 1 << (context % BITS_PER_WORD);
@@ -681,9 +684,7 @@ pub fn search_adaptive_with_kernel<K: Kernel>(
                 }
 
                 if let Some(word) = join(
-                    &banks[rule.left][i].word,
-                    &banks[rule.right][j].word,
-                    &[],
+                    &[&banks[rule.left][i].word, &banks[rule.right][j].word, &[]],
                     MAX_WORD,
                 ) {
                     admit(
@@ -715,8 +716,10 @@ pub fn search_adaptive_with_kernel<K: Kernel>(
                     (fragment + wave * context_step) % contexts.len()
                 };
 
-                if let Some(word) = join(&contexts[context].0, word, &contexts[context].1, MAX_WORD)
-                {
+                if let Some(word) = join(
+                    &[&contexts[context].0, word, &contexts[context].1],
+                    MAX_WORD,
+                ) {
                     oracle.ask(word, QueryPhase::Composition, hyp);
                 }
             }
@@ -788,8 +791,10 @@ fn choose_column<F: FnMut(&[usize]) -> Result<bool, Error>>(
         for (factor, word) in factors.iter().take(COLUMN_FACTORS).enumerate() {
             work += 1;
 
-            if let Some(word) = join(&contexts[context].0, word, &contexts[context].1, MAX_WORD)
-                && let Some(answer) = oracle.label(&word)
+            if let Some(word) = join(
+                &[&contexts[context].0, word, &contexts[context].1],
+                MAX_WORD,
+            ) && let Some(answer) = oracle.label(&word)
             {
                 *group_answers.entry(groups[factor]).or_default() |= if answer { 2 } else { 1 };
                 positives += usize::from(answer);

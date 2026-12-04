@@ -39,7 +39,7 @@ fn reports_embed_objects_instead_of_json_strings() {
     let result = crate::fixtures::learner()
         .learn_indices(1, |_| false, &[], &config)
         .unwrap();
-    let parsed: serde_json::Value = serde_json::from_str(&result.seed_report_json()).unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&result.seed_report().json()).unwrap();
 
     assert!(parsed["context_search"].is_object());
     assert!(parsed["context_search"]["search"].is_object());

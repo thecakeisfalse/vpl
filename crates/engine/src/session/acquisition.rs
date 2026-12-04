@@ -23,7 +23,7 @@ struct SourceStats {
     total_us: u128,
 }
 
-pub struct AdaptiveSource {
+pub(crate) struct AdaptiveSource {
     actor: Acquisition,
     observed: usize,
     allowance: usize,
@@ -141,7 +141,7 @@ impl AdaptiveSource {
         result
     }
 
-    pub fn json(&self) -> RunResult<String> {
+    pub(crate) fn json(&self) -> RunResult<String> {
         #[derive(serde::Serialize)]
         struct Report<'a> {
             method: &'static str,

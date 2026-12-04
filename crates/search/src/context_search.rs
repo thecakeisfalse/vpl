@@ -11,33 +11,9 @@
 //! oracle calls and proposal work. No alphabet, tokenizer, corpus, or learned
 //! hypothesis is an input.
 
-use crate::Error;
 use crate::words::join;
+use crate::{Error, context_config::DEFAULT as CONFIG};
 use std::collections::{BTreeMap, BTreeSet};
-
-const INITIAL_CONTEXT_WINDOW: usize = 272;
-const CONTEXT_WINDOW_GROWTH: usize = 48;
-const MINIMIZATION_QUERIES: usize = 240;
-const SUBSTITUTION_QUERIES: usize = 900;
-const RECURSION_QUERIES: usize = 500;
-const SPAN_LIMIT: usize = 96;
-const FILLER_LIMIT: usize = 12;
-const OCCURRENCE_LIMIT: usize = 3;
-const CONSTRUCTOR_LIMIT: usize = 12;
-const RECURSIVE_SEED_LIMIT: usize = 3;
-const REPETITION_VARIANTS: usize = 4;
-const MIXED_CONSTRUCTOR_LIMIT: usize = 6;
-const COMPOSITION_SEED_LIMIT: usize = 3;
-
-/// Maximum callback queries used by empirical context discovery.
-pub const MAX_QUERIES: usize = 10_000;
-const MAX_WORD_LEN: usize = 1_024;
-const MAX_CONTEXTS: usize = 512;
-const MAX_FRAGMENTS: usize = 512;
-const MAX_SOURCES: usize = 256;
-const MAX_FILLERS: usize = 20;
-const MAX_ROUNDS: usize = 6;
-const MAX_PROPOSALS_PER_STAGE: usize = 24_000;
 
 /// Paid positives and work statistics from empirical context discovery.
 #[derive(Debug, Clone)]
@@ -53,7 +29,6 @@ pub struct Discovery {
     /// Empirical accepting contexts retained during discovery.
     pub contexts: usize,
     /// Contexts with at least two distinct witnessed accepting fillers.
-    /// Contexts witnessed with at least two distinct accepting fillers.
     pub inferred_types: usize,
     /// Empirical recursive constructors found in accepting contexts.
     pub local_constructors: usize,
@@ -69,7 +44,10 @@ struct Context {
 
 impl Context {
     fn apply(&self, filler: &[usize]) -> Option<Vec<usize>> {
-        join(&self.left, filler, &self.right, MAX_WORD_LEN)
+        join(
+            &[&self.left, filler, &self.right],
+            CONFIG.retention.word_length,
+        )
     }
 
     fn remember(&mut self, filler: Vec<usize>) {
@@ -79,8 +57,8 @@ impl Context {
 
         self.fillers.push(filler);
 
-        if self.fillers.len() > MAX_FILLERS {
-            self.fillers = select_fillers(&self.fillers, MAX_FILLERS);
+        if self.fillers.len() > CONFIG.retention.fillers_per_context {
+            self.fillers = select_fillers(&self.fillers, CONFIG.retention.fillers_per_context);
         }
     }
 }
@@ -105,10 +83,10 @@ struct Search<F> {
 /// Discover verified positives using only the supplied seeds and membership.
 ///
 /// Seeds are verified and deduplicated too; false seeds are counted and never
-/// used. At most MAX_QUERIES physical calls occur, including seed verification.
+/// used. The configured query limit includes seed verification and counts distinct
+/// calls to the supplied callback; its caller owns physical MQ accounting.
 /// An oracle error is propagated immediately. For an empty seed set there are
 /// no symbol IDs to work from, and no speculative call is made.
-/// Expand positive proposals through empirical accepting contexts.
 /// All returned positives have an actual successful membership observation.
 ///
 /// # Errors
@@ -160,20 +138,21 @@ pub fn discover(
             }
         }
 
-        for round in 0..MAX_ROUNDS {
-            if search.queries >= MAX_QUERIES {
+        for round in 0..CONFIG.budget.rounds {
+            if search.queries >= CONFIG.budget.queries {
                 break;
             }
 
-            let context_limit =
-                (INITIAL_CONTEXT_WINDOW + round * CONTEXT_WINDOW_GROWTH).min(MAX_CONTEXTS);
+            let context_limit = (CONFIG.sampling.initial_contexts
+                + round * CONFIG.sampling.context_growth)
+                .min(CONFIG.retention.contexts);
 
             search.extract(context_limit, round);
-            search.minimize(MINIMIZATION_QUERIES)?;
+            search.minimize(CONFIG.budget.minimization_queries)?;
 
             search.extract(context_limit, round);
-            search.substitute(SUBSTITUTION_QUERIES)?;
-            search.recurse(RECURSION_QUERIES)?;
+            search.substitute(CONFIG.budget.substitution_queries)?;
+            search.recurse(CONFIG.budget.recursion_queries)?;
         }
     }
 
@@ -198,7 +177,7 @@ impl<F: FnMut(&[usize]) -> Result<bool, Error>> Search<F> {
             return Ok(Some(*answer));
         }
 
-        if self.queries >= MAX_QUERIES {
+        if self.queries >= CONFIG.budget.queries {
             return Ok(None);
         }
 
@@ -211,7 +190,9 @@ impl<F: FnMut(&[usize]) -> Result<bool, Error>> Search<F> {
         if answer {
             self.positives.push(word.to_vec());
 
-            if self.sources.len() < MAX_SOURCES && word.len() <= MAX_WORD_LEN {
+            if self.sources.len() < CONFIG.retention.sources
+                && word.len() <= CONFIG.retention.word_length
+            {
                 self.sources.push(word.to_vec());
                 self.deletion_cursors.push(0);
             }
@@ -221,16 +202,21 @@ impl<F: FnMut(&[usize]) -> Result<bool, Error>> Search<F> {
     }
 
     fn add_fragment(&mut self, fragment: Vec<usize>) {
-        if self.fragments.len() < MAX_FRAGMENTS && self.fragment_set.insert(fragment.clone()) {
+        if self.fragments.len() < CONFIG.retention.fragments
+            && self.fragment_set.insert(fragment.clone())
+        {
             self.fragments.push(fragment);
         }
     }
 
     fn extract(&mut self, limit: usize, round: usize) {
         let sources = self.sources.clone();
-        let plans: Vec<_> = sources.iter().map(|w| spans(w.len(), SPAN_LIMIT)).collect();
+        let plans: Vec<_> = sources
+            .iter()
+            .map(|w| spans(w.len(), CONFIG.sampling.spans_per_source))
+            .collect();
 
-        for depth in 0..SPAN_LIMIT {
+        for depth in 0..CONFIG.sampling.spans_per_source {
             for offset in 0..sources.len() {
                 let source = (offset + round) % sources.len();
                 let word = &sources[source];
@@ -270,7 +256,7 @@ impl<F: FnMut(&[usize]) -> Result<bool, Error>> Search<F> {
         let plans: Vec<_> = self
             .sources
             .iter()
-            .map(|w| spans(w.len(), SPAN_LIMIT))
+            .map(|w| spans(w.len(), CONFIG.sampling.spans_per_source))
             .collect();
 
         let mut unfinished = plans
@@ -281,8 +267,8 @@ impl<F: FnMut(&[usize]) -> Result<bool, Error>> Search<F> {
 
         while unfinished != 0
             && self.queries - initial_queries < quota
-            && self.queries < MAX_QUERIES
-            && work < MAX_PROPOSALS_PER_STAGE
+            && self.queries < CONFIG.budget.queries
+            && work < CONFIG.budget.proposals_per_stage
         {
             work += 1;
 
@@ -324,8 +310,8 @@ impl<F: FnMut(&[usize]) -> Result<bool, Error>> Search<F> {
 
         order.sort_by_key(|&id| self.fragments[id].len());
 
-        for _ in 0..MAX_PROPOSALS_PER_STAGE {
-            if self.queries - initial_queries >= quota || self.queries >= MAX_QUERIES {
+        for _ in 0..CONFIG.budget.proposals_per_stage {
+            if self.queries - initial_queries >= quota || self.queries >= CONFIG.budget.queries {
                 break;
             }
 
@@ -357,7 +343,7 @@ impl<F: FnMut(&[usize]) -> Result<bool, Error>> Search<F> {
         let mut plans = Vec::new();
 
         for context in &self.contexts {
-            let fillers = select_fillers(&context.fillers, FILLER_LIMIT);
+            let fillers = select_fillers(&context.fillers, CONFIG.recursion.fillers_per_context);
             let mut constructors = Vec::new();
 
             for small in &fillers {
@@ -366,10 +352,7 @@ impl<F: FnMut(&[usize]) -> Result<bool, Error>> Search<F> {
                         continue;
                     }
 
-                    for start in occurrence_starts(large, small)
-                        .into_iter()
-                        .take(OCCURRENCE_LIMIT)
-                    {
+                    for start in occurrence_starts(large, small) {
                         let wrapper = (
                             large[..start].to_vec(),
                             large[start + small.len()..].to_vec(),
@@ -383,7 +366,7 @@ impl<F: FnMut(&[usize]) -> Result<bool, Error>> Search<F> {
             }
 
             constructors.sort_by_key(|(l, r)| l.len() + r.len());
-            constructors.truncate(CONSTRUCTOR_LIMIT);
+            constructors.truncate(CONFIG.recursion.constructors_per_context);
 
             for (left, right) in &constructors {
                 self.constructors.insert((left.clone(), right.clone()));
@@ -396,8 +379,8 @@ impl<F: FnMut(&[usize]) -> Result<bool, Error>> Search<F> {
             return Ok(());
         }
 
-        for _ in 0..MAX_PROPOSALS_PER_STAGE {
-            if self.queries - initial_queries >= quota || self.queries >= MAX_QUERIES {
+        for _ in 0..CONFIG.budget.proposals_per_stage {
+            if self.queries - initial_queries >= quota || self.queries >= CONFIG.budget.queries {
                 break;
             }
 
@@ -436,10 +419,10 @@ fn recursive_proposal(
         return None;
     }
 
-    let seeds = fillers.len().min(RECURSIVE_SEED_LIMIT);
-    let repeated = REPETITION_VARIANTS * constructors.len() * seeds;
-    let mixed_width = constructors.len().min(MIXED_CONSTRUCTOR_LIMIT);
-    let mixed_seeds = fillers.len().min(2);
+    let seeds = fillers.len().min(CONFIG.recursion.repetition_seeds);
+    let repeated = CONFIG.recursion.repetition_depths * constructors.len() * seeds;
+    let mixed_width = constructors.len().min(CONFIG.recursion.mixed_constructors);
+    let mixed_seeds = fillers.len().min(CONFIG.recursion.mixed_seeds);
     let mixed = mixed_width * mixed_width * mixed_seeds;
     let cursor = cursor % (repeated + mixed);
 
@@ -449,7 +432,10 @@ fn recursive_proposal(
         let mut inner = fillers[cursor % seeds].clone();
 
         for _ in 0..depth {
-            inner = join(&wrapper.0, &inner, &wrapper.1, MAX_WORD_LEN)?;
+            inner = join(
+                &[&wrapper.0, &inner, &wrapper.1],
+                CONFIG.retention.word_length,
+            )?;
         }
 
         Some(inner)
@@ -458,9 +444,9 @@ fn recursive_proposal(
         let seed = &fillers[cursor % mixed_seeds];
         let first = &constructors[(cursor / mixed_seeds) % mixed_width];
         let second = &constructors[cursor / (mixed_seeds * mixed_width)];
-        let inner = join(&second.0, seed, &second.1, MAX_WORD_LEN)?;
+        let inner = join(&[&second.0, seed, &second.1], CONFIG.retention.word_length)?;
 
-        join(&first.0, &inner, &first.1, MAX_WORD_LEN)
+        join(&[&first.0, &inner, &first.1], CONFIG.retention.word_length)
     }
 }
 
@@ -498,7 +484,7 @@ fn occurrence_starts(large: &[usize], small: &[usize]) -> Vec<usize> {
         .windows(small.len())
         .enumerate()
         .filter_map(|(i, part)| (part == small).then_some(i))
-        .take(COMPOSITION_SEED_LIMIT)
+        .take(CONFIG.recursion.occurrences_per_pair)
         .collect()
 }
 

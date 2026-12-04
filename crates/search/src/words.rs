@@ -1,15 +1,9 @@
-//! Length-checked assembly of words from an enclosing context and a filler.
+//! Length-checked assembly of words from borrowed fragments.
 
-pub(crate) fn join(
-    left: &[usize],
-    middle: &[usize],
-    right: &[usize],
-    limit: usize,
-) -> Option<Vec<usize>> {
-    let len = left
-        .len()
-        .checked_add(middle.len())?
-        .checked_add(right.len())?;
+pub(crate) fn join(parts: &[&[usize]], limit: usize) -> Option<Vec<usize>> {
+    let len = parts
+        .iter()
+        .try_fold(0usize, |len, part| len.checked_add(part.len()))?;
 
     if len > limit {
         return None;
@@ -17,8 +11,9 @@ pub(crate) fn join(
 
     let mut word = Vec::with_capacity(len);
 
-    word.extend_from_slice(left);
-    word.extend_from_slice(middle);
-    word.extend_from_slice(right);
+    for part in parts {
+        word.extend_from_slice(part);
+    }
+
     Some(word)
 }

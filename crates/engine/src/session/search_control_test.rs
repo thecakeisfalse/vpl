@@ -45,10 +45,7 @@ fn runtime(
         },
     )
     .expect("valid accepting fixture");
-    let hypotheses = [
-        Hyp::zero_with_kernel(1, &kernel::ExactKernel),
-        Hyp::from_model(accepting, 2),
-    ];
+    let hypotheses = [crate::fixtures::rejecting(1), Hyp::from_model(accepting, 2)];
     let initial_slots = hypotheses
         .into_iter()
         .enumerate()

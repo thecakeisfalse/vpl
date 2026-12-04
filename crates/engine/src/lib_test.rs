@@ -375,7 +375,7 @@ fn custom_search_produces_verified_counterexamples_and_stale_sessions_stop() {
 
     assert!(starts.get() > 0);
 
-    let report: serde_json::Value = serde_json::from_str(&result.seed_report_json()).unwrap();
+    let report: serde_json::Value = serde_json::from_str(&result.seed_report().json()).unwrap();
     let search = &report["context_search"]["search"];
 
     assert!(
@@ -444,7 +444,7 @@ fn proposals_are_validated_deduplicated_and_not_mistaken_for_counterexamples() {
         assert_eq!(calls.borrow().get(word), Some(&1));
     }
 
-    let report: serde_json::Value = serde_json::from_str(&result.seed_report_json()).unwrap();
+    let report: serde_json::Value = serde_json::from_str(&result.seed_report().json()).unwrap();
     let search = &report["context_search"]["search"];
 
     assert!(search["invalid_proposals"].as_u64().unwrap() >= 2);
@@ -819,7 +819,7 @@ fn a_custom_cold_search_replaces_enumeration_before_the_first_membership_call() 
             &injected_config(),
         )
         .unwrap();
-    let report: serde_json::Value = serde_json::from_str(&result.seed_report_json()).unwrap();
+    let report: serde_json::Value = serde_json::from_str(&result.seed_report().json()).unwrap();
 
     assert_eq!(starts.get(), 1);
     assert_eq!(observed.first(), Some(&target));
@@ -880,7 +880,7 @@ fn cold_search_repeated_proposals_share_the_same_paid_cache() {
             &config,
         )
         .unwrap();
-    let report: serde_json::Value = serde_json::from_str(&result.seed_report_json()).unwrap();
+    let report: serde_json::Value = serde_json::from_str(&result.seed_report().json()).unwrap();
 
     assert_eq!(calls, vec![vec![], vec![0]]);
     assert_eq!(report["search"]["proposals"], 3);

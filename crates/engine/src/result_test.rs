@@ -1,6 +1,5 @@
 use super::*;
 use crate::{LearningConfig, fixtures::tiny_config};
-use inference::hypothesis::Hyp;
 
 #[test]
 fn optional_acquisition_reports_require_no_explicit_cleanup() {
@@ -48,7 +47,7 @@ fn invalid_model_preserves_paid_labels_and_acquisition_diagnostics() {
 
         let stop = seeded.outcome.stop.clone();
         let elapsed = seeded.outcome.elapsed_us;
-        let bad = Hyp::zero_with_kernel(if label { 2 } else { 1 }, &kernel::ExactKernel);
+        let bad = crate::fixtures::rejecting(if label { 2 } else { 1 });
 
         seeded.outcome.hyp = Some(bad);
 

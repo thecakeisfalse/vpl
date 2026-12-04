@@ -46,7 +46,7 @@ fn count_error(error: ::kernel::Error) -> RunError {
     }
 }
 
-pub struct Outcome<A: TreeAutomaton> {
+pub(crate) struct Outcome<A: TreeAutomaton> {
     pub acq: Option<AdaptiveSource>,
     pub hyp: Option<TreeHypothesis<A>>,
     pub level: usize,
@@ -180,7 +180,7 @@ fn retained_slot<'k, K: Kernel, A: TreeAutomaton + 'k>(
         .map(|(id, _)| id)
 }
 
-pub struct SeededOutcome<A: TreeAutomaton> {
+pub(crate) struct SeededOutcome<A: TreeAutomaton> {
     pub outcome: Outcome<A>,
     pub seeds: SeedReport,
 }
@@ -834,7 +834,7 @@ fn run_recovery<
                     };
 
                     state.visited.insert(theta);
-                    let checkpoint = rt.borrow().slots[id].basis.snapshot();
+                    let checkpoint = rt.borrow().slots[id].basis.clone();
                     let tree_learner = tree_learning.restore(checkpoint);
                     let started = tasks.start(
                         &mut rt.borrow_mut().slots,

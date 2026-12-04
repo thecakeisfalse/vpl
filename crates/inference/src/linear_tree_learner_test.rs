@@ -159,7 +159,7 @@ fn fitting_and_native_refinement_work_without_learner_or_z3() {
 
         let hypothesis = run(basis.fit(&source)).unwrap();
         let counterexample = words(1, 8).into_iter().find(|word| {
-            model::Eta::new(basis.basis().roles())
+            model::Eta::new(basis.basis.roles())
                 .accepts(&hypothesis, word)
                 .unwrap()
                 != (source.membership)(word)
@@ -179,7 +179,7 @@ fn fitting_and_native_refinement_work_without_learner_or_z3() {
         };
 
         let term = source
-            .with_arena(|arena| arena.encode(&word, basis.basis().roles()))
+            .with_arena(|arena| arena.encode(&word, basis.basis.roles()))
             .unwrap();
 
         run(basis.refine(&source, &hypothesis, term)).unwrap();
@@ -203,18 +203,18 @@ fn general_domain_retains_pending_calls_and_bottom_returns() {
 
         let hypothesis = run(basis.fit(&source)).unwrap();
         let counterexample = words(2, 4).into_iter().find(|word| {
-            !model::Eta::new(basis.basis().roles())
+            !model::Eta::new(basis.basis.roles())
                 .accepts(&hypothesis, word)
                 .unwrap()
         });
         let Some(word) = counterexample else {
             assert!(
-                model::Eta::new(basis.basis().roles())
+                model::Eta::new(basis.basis.roles())
                     .accepts(&hypothesis, &[0])
                     .unwrap()
             );
             assert!(
-                model::Eta::new(basis.basis().roles())
+                model::Eta::new(basis.basis.roles())
                     .accepts(&hypothesis, &[1])
                     .unwrap()
             );
@@ -222,7 +222,7 @@ fn general_domain_retains_pending_calls_and_bottom_returns() {
         };
 
         let term = source
-            .with_arena(|arena| arena.encode(&word, basis.basis().roles()))
+            .with_arena(|arena| arena.encode(&word, basis.basis.roles()))
             .unwrap();
 
         run(basis.refine(&source, &hypothesis, term)).unwrap();
@@ -261,7 +261,7 @@ fn snapshots_replay_grids_and_interruption_does_not_change_the_retained_basis() 
         snapshot.dimensions().collect::<Vec<_>>(),
         retained.dimensions().collect::<Vec<_>>()
     );
-    assert_eq!(snapshot.basis().roles(), retained.roles());
+    assert_eq!(snapshot.basis.roles(), retained.roles());
     assert_eq!(source.take_trace(), vec![Trace::Checkpoint]);
 }
 
@@ -286,17 +286,17 @@ fn well_matched_domain_zeroes_unmatched_operations_and_certifies_only_prepared_g
     let certificate = basis.certificate(&source).unwrap();
 
     assert!(
-        model::Eta::new(basis.basis().roles())
+        model::Eta::new(basis.basis.roles())
             .accepts(&hypothesis, &[])
             .unwrap()
     );
     assert!(
-        !model::Eta::new(basis.basis().roles())
+        !model::Eta::new(basis.basis.roles())
             .accepts(&hypothesis, &[0])
             .unwrap()
     );
     assert!(
-        !model::Eta::new(basis.basis().roles())
+        !model::Eta::new(basis.basis.roles())
             .accepts(&hypothesis, &[1])
             .unwrap()
     );

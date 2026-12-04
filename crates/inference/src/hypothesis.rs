@@ -84,17 +84,6 @@ impl<'k, K: Kernel> TreeHypothesis<LinearTreeAutomaton<'k, K>> {
         Ok(Self::from_model(model, rank))
     }
 
-    /// Construct the rejecting candidate for an already validated alphabet.
-    ///
-    /// # Panics
-    /// Panics if the alphabet exceeds the checked-model representation contract.
-    pub fn zero_with_kernel(alphabet_size: usize, kernel: &'k K) -> Self {
-        let model = Model::rejecting(kernel, alphabet_size)
-            .expect("the learner alphabet was validated before construction");
-
-        Self::from_model(model, 0)
-    }
-
     /// Evaluate an operation whose sorts and operands were checked by inference.
     ///
     /// # Panics

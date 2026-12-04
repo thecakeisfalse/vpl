@@ -49,12 +49,6 @@ impl Basis {
         }
     }
 
-    /// Retain the basis at a worker checkpoint without copying fitted grids.
-    /// Resuming this snapshot deliberately replays observations in `prepare`.
-    pub fn snapshot(&self) -> Self {
-        self.clone()
-    }
-
     /// The fixed visibility assignment interpreted by this basis.
     pub fn roles(&self) -> &[Role] {
         &self.roles

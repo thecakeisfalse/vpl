@@ -49,7 +49,7 @@ fn structural_candidates_must_fit_the_global_ledger_and_survive_later_probes() {
             .and_then(|observation| observation.finish())
             .unwrap()
     );
-    assert!(!checkpoint(&mut view, &Hyp::zero_with_kernel(1, &kernel::ExactKernel)).unwrap());
+    assert!(!checkpoint(&mut view, &crate::fixtures::rejecting(1)).unwrap());
 
     let roles = vec![Role::Internal];
 

@@ -98,7 +98,7 @@ impl<A: TreeAutomaton> Portfolio<A> {
     }
 
     pub(crate) fn update_basis(&mut self, id: usize, basis: &Basis) {
-        self.slots[id].basis = basis.snapshot();
+        self.slots[id].basis = basis.clone();
     }
 
     /// Caller has completed the full paid-journal audit without yielding.

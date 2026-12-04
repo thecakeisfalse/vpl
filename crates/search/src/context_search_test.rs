@@ -23,7 +23,7 @@ fn short_contextual_fillers_enable_several_recursive_layers() {
     assert!(result.positives.iter().any(|w| w.len() >= 11));
     assert!(result.inferred_types > 0);
     assert!(result.local_constructors > 0);
-    assert!(result.queries <= MAX_QUERIES);
+    assert!(result.queries <= CONFIG.budget.queries);
     assert_eq!(result.generated_positives + 1, result.positives.len());
 }
 

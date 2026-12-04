@@ -98,8 +98,6 @@ pub struct Stats {
     pub native_refinements: usize,
     /// Refinements driven by term disagreements.
     pub structural_refinements: usize,
-    /// Terms rejected because their sorts do not fit the active signature.
-    pub ill_sorted_terms: usize,
     /// Retained labelled certificate blocks.
     pub guard_blocks: usize,
     /// Linear visibility rows retained in certificate guards.

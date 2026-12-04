@@ -39,11 +39,6 @@ impl LinearTreeLearner {
         self.basis.clone()
     }
 
-    /// Retained observations, without mutable access to fitting caches.
-    pub fn basis(&self) -> &Basis {
-        &self.basis
-    }
-
     /// Total linear observation rank.
     pub fn rank(&self) -> usize {
         self.basis.rank()

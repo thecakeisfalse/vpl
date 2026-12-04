@@ -7,6 +7,7 @@
 
 pub mod acq;
 pub mod anchor_search;
+mod context_config;
 pub mod context_search;
 mod counterexamples;
 mod directed;

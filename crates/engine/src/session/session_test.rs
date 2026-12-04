@@ -1,6 +1,5 @@
 use super::*;
 use crate::session::population::{Published, Slot};
-use inference::hypothesis::Hyp;
 use kernel::Role;
 use std::{cell::Cell, io::Result as IoResult};
 
@@ -115,7 +114,7 @@ fn receipt_counts_all_withdrawals_before_it_is_returned() -> RunResult<()> {
             ),
             disabled: false,
             published: Some(Published {
-                hyp: Rc::new(Hyp::zero_with_kernel(1, &kernel::ExactKernel)),
+                hyp: Rc::new(crate::fixtures::rejecting(1)),
                 revision,
                 level: 0,
             }),
