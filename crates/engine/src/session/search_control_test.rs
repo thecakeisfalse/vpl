@@ -131,6 +131,10 @@ fn a_queued_word_becoming_cached_never_consumes_another_fresh_query() {
 
     assert_eq!(rt.borrow().stats.mq, 2);
     assert_eq!(search.stats.mq, 1);
+
+    let fresh = search.into_report();
+
+    assert_eq!(fresh.details["sources"]["shortlex"]["mq"], 1);
 }
 
 #[test]
@@ -153,6 +157,7 @@ fn rejection_before_the_oracle_preserves_source_accounting() {
     assert_eq!(search.stats.mq, 0);
     assert_eq!(search.stats.steps, 11);
     assert!(rt.borrow().raw.is_empty());
+    assert_eq!(search.into_report().details["sources"]["shortlex"]["mq"], 0);
 }
 
 #[test]
@@ -178,4 +183,11 @@ fn a_late_label_is_accounted_and_refutes_models_before_stop_propagation() {
     assert_eq!(search.stats.positives, 1);
     assert_eq!(search.stats.withdrawals, 1);
     assert_eq!(search.stats.steps, 11);
+
+    let report = search.into_report();
+    let source = &report.details["sources"]["shortlex"];
+
+    assert_eq!(source["mq"], 1);
+    assert_eq!(source["positives"], 1);
+    assert_eq!(source["withdrawals"], 1);
 }

@@ -93,7 +93,7 @@ fn scoring_is_one_prediction_per_step_and_uses_frozen_revisions() {
     let mut search = search();
 
     for _ in 0..6 {
-        assert!(search.step(&corpus, |_, _| {}).unwrap().is_none());
+        assert!(search.step(&corpus, |_| {}).unwrap().is_none());
     }
 
     corpus.models = vec![(4, model(true)), (8, model(false))];
@@ -102,7 +102,7 @@ fn scoring_is_one_prediction_per_step_and_uses_frozen_revisions() {
 
     for expected in 1..=4 {
         let output = search
-            .step(&corpus, |event, _| {
+            .step(&corpus, |event| {
                 if let ExplorationEvent::Score {
                     publication,
                     predicted,
@@ -115,19 +115,16 @@ fn scoring_is_one_prediction_per_step_and_uses_frozen_revisions() {
             .unwrap();
 
         assert!(output.is_none());
-        assert_eq!(search.stats.scores, expected);
+        assert_eq!(scores.len(), expected);
     }
 
     assert_eq!(scores, vec![(3, false), (7, true), (3, false), (7, true)]);
+    assert_eq!(search.step(&corpus, |_| {}).unwrap().unwrap().word, vec![0]);
     assert_eq!(
-        search.step(&corpus, |_, _| {}).unwrap().unwrap().word,
-        vec![0]
-    );
-    assert_eq!(
-        search.step(&corpus, |_, _| {}).unwrap().unwrap().word,
+        search.step(&corpus, |_| {}).unwrap().unwrap().word,
         vec![0, 0]
     );
-    assert_eq!(search.stats.mq, [0; 5]);
+    assert_eq!(search.diagnostics()["sources"]["shortlex"]["mq"], 0);
 }
 
 #[test]
@@ -135,13 +132,24 @@ fn available_models_are_scored_without_a_byte_budget() {
     let corpus = corpus();
     let mut search = search();
 
+    let mut scores = 0;
+    let mut proposed = None;
+
     for _ in 0..30 {
-        if search.step(&corpus, |_, _| {}).unwrap().is_some() {
+        proposed = search
+            .step(&corpus, |event| {
+                if matches!(event, ExplorationEvent::Score { .. }) {
+                    scores += 1;
+                }
+            })
+            .unwrap();
+
+        if proposed.is_some() {
             break;
         }
     }
 
-    assert_eq!(search.stats.committee_scans, 2);
-    assert_eq!(search.stats.scores, 4);
-    assert_eq!(search.stats.model_rows_scanned, 6);
+    assert!(proposed.is_some());
+    assert_eq!(&*corpus.scans.borrow(), &[0, 1]);
+    assert_eq!(scores, 4);
 }

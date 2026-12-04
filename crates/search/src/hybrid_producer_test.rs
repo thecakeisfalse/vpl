@@ -1,5 +1,15 @@
 use super::*;
 
+fn source_index(source: Source) -> usize {
+    match source {
+        Source::Mutation(Kind::Edit) => 0,
+        Source::Mutation(Kind::Replace) => 1,
+        Source::Mutation(Kind::Literal) => 2,
+        Source::Mutation(Kind::Splice) => 3,
+        Source::Shortlex => panic!("expected a mutation"),
+    }
+}
+
 fn settle(p: &mut Producer, w: &[usize]) {
     assert!(p.begin_positive(w));
 
@@ -79,7 +89,7 @@ fn word_length_skips_are_local_and_bounded() {
         }
     }
 
-    assert!(short && p.counts.length_skips > 0);
+    assert!(short && p.length_skips > 0);
 }
 
 #[test]
@@ -114,7 +124,7 @@ fn lazy_delta_rectangles_match_independent_final_bank_enumeration() {
             if let Some(q) = p.step()
                 && matches!(q.source, Source::Mutation(_))
             {
-                got[q.source.index()].insert(q.word);
+                got[source_index(q.source)].insert(q.word);
             }
         }
     }
@@ -123,7 +133,7 @@ fn lazy_delta_rectangles_match_independent_final_bank_enumeration() {
         if let Some(q) = p.step()
             && matches!(q.source, Source::Mutation(_))
         {
-            got[q.source.index()].insert(q.word);
+            got[source_index(q.source)].insert(q.word);
         }
 
         if p.jobs.is_empty() {

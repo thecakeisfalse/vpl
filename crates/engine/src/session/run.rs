@@ -491,10 +491,6 @@ fn run_recovery<
         let mut search = explorer
             .map(|provider| ExplorationController::new(provider, alphabet, Some(&seed), &rt));
 
-        if let Some(search) = &search {
-            rt.borrow_mut().stats.exploration = search.report();
-        }
-
         let mut processed = 0usize;
         let mut refit_scheduler = RefitScheduler::default();
         let wake = Waker::noop();
@@ -561,8 +557,6 @@ fn run_recovery<
                 paid!();
 
                 let result = search.poll(&rt);
-
-                rt.borrow_mut().stats.exploration = search.report();
 
                 if let Err(e) = result {
                     fatal = e.is_clock_failure() || e.is_invariant();
@@ -1074,6 +1068,10 @@ fn run_recovery<
                 });
                 break;
             }
+        }
+
+        if let Some(search) = search {
+            rt.borrow_mut().stats.exploration = search.into_report();
         }
 
         drop(tasks);

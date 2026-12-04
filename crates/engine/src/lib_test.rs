@@ -558,6 +558,7 @@ struct ScriptedExplorer {
     starts: std::rc::Rc<std::cell::Cell<usize>>,
     observed: std::rc::Rc<std::cell::Cell<usize>>,
     rejected: std::rc::Rc<std::cell::Cell<usize>>,
+    reports: std::rc::Rc<std::cell::Cell<usize>>,
 }
 
 impl<'k> engine::Explorer<'k, model::LinearTreeAutomaton<'k, kernel::ExactKernel>>
@@ -579,6 +580,7 @@ impl<'k> engine::Explorer<'k, model::LinearTreeAutomaton<'k, kernel::ExactKernel
             word: Some(self.word.clone()),
             observed: self.observed.clone(),
             rejected: self.rejected.clone(),
+            reports: self.reports.clone(),
         }))
     }
 
@@ -591,6 +593,7 @@ struct ScriptedExplorationSession {
     word: Option<Vec<usize>>,
     observed: std::rc::Rc<std::cell::Cell<usize>>,
     rejected: std::rc::Rc<std::cell::Cell<usize>>,
+    reports: std::rc::Rc<std::cell::Cell<usize>>,
 }
 
 impl<'k> engine::ExplorationSession<'k, model::LinearTreeAutomaton<'k, kernel::ExactKernel>>
@@ -622,12 +625,12 @@ impl<'k> engine::ExplorationSession<'k, model::LinearTreeAutomaton<'k, kernel::E
             engine::ExplorationFeedback::Rejected { .. } => {
                 self.rejected.set(self.rejected.get() + 1)
             }
-            engine::ExplorationFeedback::PollFinished { .. } => (),
         }
         Ok(())
     }
 
     fn diagnostics(&self) -> serde_json::Value {
+        self.reports.set(self.reports.get() + 1);
         serde_json::json!({"custom": true})
     }
 }
@@ -637,11 +640,13 @@ fn a_user_explorer_replaces_hybrid_and_receives_actual_query_feedback() {
     let starts = std::rc::Rc::new(std::cell::Cell::new(0));
     let observed = std::rc::Rc::new(std::cell::Cell::new(0));
     let rejected = std::rc::Rc::new(std::cell::Cell::new(0));
+    let reports = std::rc::Rc::new(std::cell::Cell::new(0));
     let explorer = ScriptedExplorer {
         word: vec![0; 47],
         starts: starts.clone(),
         observed: observed.clone(),
         rejected: rejected.clone(),
+        reports: reports.clone(),
     };
     let config = LearningConfig {
         mq: 128,
@@ -655,6 +660,7 @@ fn a_user_explorer_replaces_hybrid_and_receives_actual_query_feedback() {
         .unwrap();
 
     assert_eq!(starts.get(), 1);
+    assert_eq!(reports.get(), 1);
     assert_eq!(observed.get(), 1);
     assert_eq!(rejected.get(), 0);
     assert_eq!(result.stats().exploration.policy, Some("scripted"));
@@ -668,11 +674,13 @@ fn invalid_user_exploration_is_disabled_without_querying_outside_the_alphabet() 
     let starts = std::rc::Rc::new(std::cell::Cell::new(0));
     let observed = std::rc::Rc::new(std::cell::Cell::new(0));
     let rejected = std::rc::Rc::new(std::cell::Cell::new(0));
+    let reports = std::rc::Rc::new(std::cell::Cell::new(0));
     let explorer = ScriptedExplorer {
         word: vec![1],
         starts: starts.clone(),
         observed: observed.clone(),
         rejected: rejected.clone(),
+        reports: reports.clone(),
     };
     let config = LearningConfig {
         mq: 32,
@@ -695,6 +703,7 @@ fn invalid_user_exploration_is_disabled_without_querying_outside_the_alphabet() 
         .unwrap();
 
     assert_eq!(starts.get(), 1);
+    assert_eq!(reports.get(), 1);
     assert_eq!(observed.get(), 0);
     assert_eq!(rejected.get(), 1);
     assert_eq!(result.stats().exploration.mq, 0);

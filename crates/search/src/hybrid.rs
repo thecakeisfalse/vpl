@@ -6,28 +6,44 @@ use crate::{
     ExplorationStart, Explorer, ModelSnapshot, ProbeKind, SearchStep,
 };
 use model::TreeAutomaton;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-use super::hybrid_producer::{Producer, Proposal, Source};
+use super::hybrid_producer::{Kind, Producer, Proposal, Source};
 
-#[derive(Clone, Default, Debug, serde::Serialize)]
+#[derive(Default, Debug, serde::Serialize)]
+struct SourceStats {
+    mq: usize,
+    positives: usize,
+    withdrawals: usize,
+}
+
+#[derive(Default, Debug, serde::Serialize)]
+struct Sources {
+    edit: SourceStats,
+    replace: SourceStats,
+    literal: SourceStats,
+    splice: SourceStats,
+    shortlex: SourceStats,
+}
+
+impl Sources {
+    fn get_mut(&mut self, source: Source) -> &mut SourceStats {
+        match source {
+            Source::Mutation(Kind::Edit) => &mut self.edit,
+            Source::Mutation(Kind::Replace) => &mut self.replace,
+            Source::Mutation(Kind::Literal) => &mut self.literal,
+            Source::Mutation(Kind::Splice) => &mut self.splice,
+            Source::Shortlex => &mut self.shortlex,
+        }
+    }
+}
+
+#[derive(Default, Debug, serde::Serialize)]
 struct HybridStats {
-    pub steps: usize,
-    pub generated: usize,
-    pub cache_skips: usize,
-    pub queue_skips: usize,
-    pub length_skips: usize,
-    pub copied_symbols: usize,
-    pub bank_words: usize,
-    pub fragments: usize,
-    pub scores: usize,
-    pub committee_scans: usize,
-    pub model_rows_scanned: usize,
-    pub score_us: u128,
-    pub total_us: u128,
-    pub mq: [usize; 5],
-    pub positives: [usize; 5],
-    pub refutations: [usize; 5],
+    cache_skips: usize,
+    queue_skips: usize,
+    score_us: u128,
+    sources: Sources,
 }
 
 struct SearchConfig {
@@ -75,32 +91,30 @@ impl<A: TreeAutomaton> HybridSearch<A> {
     }
 
     fn diagnostics(&self) -> serde_json::Value {
-        serde_json::to_value(&self.stats)
-            .expect("hybrid statistics contain serializable scalar data")
-    }
+        #[derive(serde::Serialize)]
+        struct Report<'a> {
+            #[serde(flatten)]
+            producer: super::hybrid_producer::ProducerStats,
+            #[serde(flatten)]
+            search: &'a HybridStats,
+        }
 
-    /// Includes the adapter's query and tracing time, including failed polls.
-    fn record_poll(&mut self, elapsed: Duration) {
-        let counts = self.producer.telemetry();
-        let stats = &mut self.stats;
+        let report = Report {
+            producer: self.producer.report(),
+            search: &self.stats,
+        };
 
-        stats.steps += 1;
-        stats.generated = counts.generated;
-        stats.length_skips = counts.length_skips;
-        stats.copied_symbols = counts.copied_symbols;
-        stats.bank_words = counts.bank_words;
-        stats.fragments = counts.fragments;
-        stats.total_us += elapsed.as_micros();
+        serde_json::to_value(report).expect("hybrid statistics contain serializable scalar data")
     }
 
     /// Record a served label before the adapter propagates a possible late stop.
     fn record_observation(&mut self, source: Source, label: bool, fresh: bool, withdrawals: usize) {
-        let index = source.index();
+        let stats = self.stats.sources.get_mut(source);
         let count = usize::from(fresh);
 
-        self.stats.mq[index] += count;
-        self.stats.positives[index] += usize::from(label) * count;
-        self.stats.refutations[index] += withdrawals;
+        stats.mq += count;
+        stats.positives += usize::from(label) * count;
+        stats.withdrawals += withdrawals;
     }
 
     fn snapshot(&mut self, corpus: &(impl ExplorationCorpus<A> + ?Sized)) {
@@ -112,12 +126,9 @@ impl<A: TreeAutomaton> HybridSearch<A> {
             for offset in 0..count {
                 let slot = (self.slot_cursor + offset) % count;
 
-                self.stats.committee_scans += 1;
-
                 let Some(member) = corpus.publication(slot) else {
                     continue;
                 };
-                self.stats.model_rows_scanned += member.model.automaton().operations().count();
 
                 self.committee.push(member);
 
@@ -146,7 +157,7 @@ impl<A: TreeAutomaton> HybridSearch<A> {
     fn step(
         &mut self,
         corpus: &(impl ExplorationCorpus<A> + ?Sized),
-        mut emit: impl FnMut(ExplorationEvent<'_>, &HybridStats),
+        mut emit: impl FnMut(ExplorationEvent<'_>),
     ) -> Result<Option<Proposal>, model::Error> {
         match self.phase {
             Phase::Scoring { word, model } => {
@@ -156,16 +167,12 @@ impl<A: TreeAutomaton> HybridSearch<A> {
                 let predicted = member.model.accepts_indices(&entry.proposal.word)?;
 
                 entry.yes += usize::from(predicted);
-                self.stats.scores += 1;
                 self.stats.score_us += start.elapsed().as_micros();
-                emit(
-                    ExplorationEvent::Score {
-                        publication: member.publication,
-                        word: &entry.proposal.word,
-                        predicted,
-                    },
-                    &self.stats,
-                );
+                emit(ExplorationEvent::Score {
+                    publication: member.publication,
+                    word: &entry.proposal.word,
+                    predicted,
+                });
 
                 self.phase = if model + 1 < self.committee.len() {
                     Phase::Scoring {
@@ -211,14 +218,11 @@ impl<A: TreeAutomaton> HybridSearch<A> {
                     && let Some((mq, word)) = corpus.positive(self.producer.observed)
                     && self.producer.begin_positive(word)
                 {
-                    emit(
-                        ExplorationEvent::Positive {
-                            mq,
-                            id: self.producer.observed - 1,
-                            word,
-                        },
-                        &self.stats,
-                    );
+                    emit(ExplorationEvent::Positive {
+                        mq,
+                        id: self.producer.observed - 1,
+                        word,
+                    });
                 }
 
                 if let Some(proposal) = self.producer.step() {
@@ -285,7 +289,7 @@ impl<'k, A: TreeAutomaton + 'k> ExplorationSession<'k, A> for HybridSession<A> {
         corpus: &dyn ExplorationCorpus<A>,
         emit: &mut dyn FnMut(ExplorationEvent<'_>),
     ) -> Result<SearchStep, Error> {
-        let proposal = self.search.step(corpus, |event, _| emit(event))?;
+        let proposal = self.search.step(corpus, emit)?;
 
         let Some(proposal) = proposal else {
             return Ok(SearchStep::Pending);
@@ -314,7 +318,6 @@ impl<'k, A: TreeAutomaton + 'k> ExplorationSession<'k, A> for HybridSession<A> {
             ExplorationFeedback::Rejected { .. } => {
                 self.pending = None;
             }
-            ExplorationFeedback::PollFinished { elapsed } => self.search.record_poll(elapsed),
         }
         Ok(())
     }

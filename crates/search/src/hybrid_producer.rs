@@ -26,18 +26,6 @@ pub enum Source {
     Shortlex,
 }
 
-impl Source {
-    pub fn index(self) -> usize {
-        match self {
-            Self::Mutation(Kind::Edit) => 0,
-            Self::Mutation(Kind::Replace) => 1,
-            Self::Mutation(Kind::Literal) => 2,
-            Self::Mutation(Kind::Splice) => 3,
-            Self::Shortlex => 4,
-        }
-    }
-}
-
 #[derive(Clone, Copy)]
 enum Turn {
     Ingest,
@@ -97,14 +85,12 @@ struct Ingest {
     old_f: usize,
 }
 
-#[derive(Clone, Copy, Default, Debug)]
-pub struct Counters {
-    pub steps: usize,
-    pub generated: usize,
-    pub length_skips: usize,
-    pub copied_symbols: usize,
-    pub bank_words: usize,
-    pub fragments: usize,
+#[derive(serde::Serialize)]
+pub(super) struct ProducerStats {
+    generated: usize,
+    length_skips: usize,
+    bank_words: usize,
+    fragments: usize,
 }
 
 pub struct Producer {
@@ -124,12 +110,18 @@ pub struct Producer {
     turn: Turn,
     max_len: usize,
     pub observed: usize,
-    counts: Counters,
+    generated: usize,
+    length_skips: usize,
 }
 
 impl Producer {
-    pub(super) fn telemetry(&self) -> Counters {
-        self.counts
+    pub(super) fn report(&self) -> ProducerStats {
+        ProducerStats {
+            generated: self.generated,
+            length_skips: self.length_skips,
+            bank_words: self.words.len(),
+            fragments: self.fragments.len(),
+        }
     }
 
     pub fn new(alphabet: usize, word_cap: usize, seed: &[usize]) -> Self {
@@ -149,7 +141,8 @@ impl Producer {
             turn: Turn::Ingest,
             max_len: 0,
             observed: 0,
-            counts: Counters::default(),
+            generated: 0,
+            length_skips: 0,
         };
 
         p.short_done = !p.advance_shortlex();
@@ -190,7 +183,6 @@ impl Producer {
             return false;
         }
 
-        self.counts.copied_symbols += w.len();
         self.old_c = self.cuts.len();
         self.cut_at = Some((0, 0));
         self.ingest = Some(Ingest {
@@ -225,14 +217,11 @@ impl Producer {
             let f = &q.word[q.start..q.start + q.len];
 
             if !self.seen.contains_key(f) {
-                self.counts.copied_symbols += f.len();
-
                 let f: Rc<[usize]> = Rc::from(f);
                 let id = self.fragments.len();
 
                 self.seen.insert(f.clone(), id);
                 self.fragments.push(f);
-                self.counts.fragments = self.fragments.len();
             }
 
             q.start += 1;
@@ -263,7 +252,6 @@ impl Producer {
 
         self.max_len = self.max_len.max(n);
         self.words.push(q.word);
-        self.counts.bank_words = self.words.len();
 
         let c = self.cuts.len();
         let f = self.fragments.len();
@@ -305,7 +293,7 @@ impl Producer {
             .try_fold(0usize, |n, part| n.checked_add(part.len()))
             .filter(|&n| n <= self.word_cap)
         else {
-            self.counts.length_skips += 1;
+            self.length_skips += 1;
             return None;
         };
         let mut word = Vec::with_capacity(n);
@@ -314,8 +302,7 @@ impl Producer {
             word.extend_from_slice(part);
         }
 
-        self.counts.copied_symbols += n;
-        self.counts.generated += 1;
+        self.generated += 1;
         Some(Proposal { word, source })
     }
 
@@ -368,8 +355,6 @@ impl Producer {
     }
 
     pub fn step(&mut self) -> Option<Proposal> {
-        self.counts.steps += 1;
-
         let turn = self.turn;
 
         self.turn = turn.next();

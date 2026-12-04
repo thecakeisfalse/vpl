@@ -146,7 +146,7 @@ pub(crate) fn search_bootstrap<'k, K: Kernel, A: TreeAutomaton + 'k>(
     })();
     let runtime = rt.borrow();
 
-    report.search = Some(controller.report());
+    report.search = Some(controller.into_report());
     report.bootstrap_mq = runtime.stats.mq;
     report.bootstrap_us = runtime.start.elapsed().as_micros();
 

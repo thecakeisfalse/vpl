@@ -399,8 +399,14 @@ impl<'k, A: TreeAutomaton + 'k> ExplorationController<'k, A> {
         }
     }
 
-    pub(crate) fn report(&self) -> ExplorationStats {
-        self.stats.clone()
+    pub(crate) fn into_report(self) -> ExplorationStats {
+        let mut report = self.stats;
+
+        if let Some(session) = self.session {
+            report.details = session.diagnostics();
+        }
+
+        report
     }
 
     pub(crate) fn availability(&self) -> Result<bool, SearchError> {
@@ -429,14 +435,6 @@ impl<'k, A: TreeAutomaton + 'k> ExplorationController<'k, A> {
 
         let begin = Instant::now();
         let result = self.dispatch(rt);
-
-        self.feedback(ExplorationFeedback::PollFinished {
-            elapsed: begin.elapsed(),
-        });
-
-        if let Some(session) = &self.session {
-            self.stats.details = session.diagnostics()
-        }
 
         self.stats.steps += 1;
         self.stats.total_us += begin.elapsed().as_micros();

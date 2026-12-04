@@ -2,7 +2,7 @@
 
 use crate::{Error, Publication, SearchStep};
 use model::{TreeAutomaton, VpaHypothesis};
-use std::{collections::BTreeMap, rc::Rc, time::Duration};
+use std::{collections::BTreeMap, rc::Rc};
 
 /// An immutable, audited model publication.
 pub struct ModelSnapshot<A: TreeAutomaton> {
@@ -58,7 +58,7 @@ pub enum ExplorationEvent<'a> {
     },
 }
 
-/// Authoritative feedback after learner dispatch, followed by poll accounting.
+/// Authoritative feedback after learner dispatch.
 pub enum ExplorationFeedback<'a> {
     /// A label was served; this precedes propagation of any late stop.
     Observed {
@@ -76,12 +76,6 @@ pub enum ExplorationFeedback<'a> {
         /// The preceding proposal, rejected without a served label.
         word: &'a [usize],
     },
-    /// Elapsed work at this notification point, including dispatch and failed polls.
-    /// Session-owned total timing also includes subsequent diagnostics.
-    PollFinished {
-        /// Measured elapsed duration at notification.
-        elapsed: Duration,
-    },
 }
 
 /// One independent exploration run. Every method must return after bounded work.
@@ -98,7 +92,7 @@ pub trait ExplorationSession<'k, A: TreeAutomaton> {
         Ok(())
     }
 
-    /// Policy-specific diagnostics; never used to authorize MQ or validate a model.
+    /// On-demand report data; never used to authorize MQ or validate a model.
     fn diagnostics(&self) -> serde_json::Value {
         serde_json::Value::Null
     }
@@ -136,7 +130,7 @@ pub struct ExplorationStats {
     pub positives: usize,
     /// Publications withdrawn by this policy's observations.
     pub withdrawals: usize,
-    /// Full elapsed poll time, including query and diagnostic work.
+    /// Construction and poll time, including MQ; excludes report serialization.
     pub total_us: u128,
     /// True only when this proposal source declared exhaustion.
     pub exhausted: bool,
