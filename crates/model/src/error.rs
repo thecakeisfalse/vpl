@@ -34,6 +34,16 @@ pub enum Error {
         /// Requested operation.
         operation: crate::ModelOperation,
     },
+    /// A constructor received the wrong number of children.
+    #[error("operation {operation:?} expects {expected} children, received {actual}")]
+    InvalidArity {
+        /// Constructor being evaluated.
+        operation: crate::ModelOperation,
+        /// Required arity.
+        expected: usize,
+        /// Supplied child count.
+        actual: usize,
+    },
     /// A packed operand has coefficients beyond its declared input dimension.
     #[error("operand {input} exceeds its dimension for {operation:?}")]
     InvalidOperand {
