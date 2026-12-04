@@ -20,6 +20,6 @@ pub use model::{ModelData, VpaHypothesis};
 
 /// Standard VPA hypothesis using the packed linear tree representation.
 pub type Model<'k, K> = VpaHypothesis<LinearTreeAutomaton<'k, K>>;
-pub use operation::{Op as ModelOperation, signature};
+pub use operation::{Op as ModelOperation, signature, sort_count};
 pub use printer::{DotPrinter, ModelPrinter};
 pub use tree_automaton::TreeAutomaton;

@@ -1,7 +1,9 @@
 //! Packed multilinear tree transitions over the canonical typed VPA signature.
 
-use crate::{Error, ModelOperation, ModelOperation as Op, Result, TreeAutomaton, signature};
-use kernel::{Kernel, MAX_ALPHABET_SIZE, MAX_DIMENSION, Role};
+use crate::{
+    Error, ModelOperation, ModelOperation as Op, Result, TreeAutomaton, signature, sort_count,
+};
+use kernel::{Kernel, MAX_DIMENSION, Role};
 use std::collections::BTreeMap;
 
 /// Coefficient data proposed for construction; this value has no validity claim.
@@ -30,15 +32,14 @@ pub struct LinearTreeAutomaton<'k, K: Kernel> {
 
 impl<'k, K: Kernel> LinearTreeAutomaton<'k, K> {
     /// Check every dimension, table and coefficient before accepting the data.
-    /// The alphabet may be empty; at most 64 symbols and rank 63 are supported.
+    /// The alphabet may be empty; total rank is limited to 63.
     pub fn new(kernel: &'k K, roles: &[Role], data: LinearTreeData) -> Result<Self> {
         let bad = |reason| Error::InvalidModel { reason };
         let alphabet_size = roles.len();
 
-        if alphabet_size > MAX_ALPHABET_SIZE {
-            return Err(bad("alphabet size exceeds 64"));
-        }
-        if data.dimensions.len() != 2 * (alphabet_size + 1) {
+        let sorts = sort_count(alphabet_size).ok_or_else(|| bad("sort count overflows usize"))?;
+
+        if data.dimensions.len() != sorts {
             return Err(bad("invalid component dimension count"));
         }
 
@@ -102,16 +103,13 @@ impl<'k, K: Kernel> LinearTreeAutomaton<'k, K> {
     /// Construct a constant language with all symbols interpreted as internal.
     ///
     /// # Errors
-    /// Rejects an alphabet outside the packed representation limit.
+    /// Rejects an alphabet whose sort layout overflows `usize`.
     pub fn constant(kernel: &'k K, alphabet_size: usize, accepted: bool) -> Result<Self> {
-        if alphabet_size > MAX_ALPHABET_SIZE {
-            return Err(Error::InvalidModel {
-                reason: "alphabet size exceeds 64",
-            });
-        }
-
+        let sorts = sort_count(alphabet_size).ok_or(Error::InvalidModel {
+            reason: "sort count overflows usize",
+        })?;
         let roles = vec![Role::Internal; alphabet_size];
-        let mut dimensions = vec![0; 2 * (alphabet_size + 1)];
+        let mut dimensions = vec![0; sorts];
 
         dimensions[0] = usize::from(accepted);
         dimensions[1] = usize::from(accepted);

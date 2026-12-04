@@ -66,7 +66,9 @@ impl RoleSolver for Z3Solver {
             })
             .collect();
 
-        let dimensions: Vec<_> = (0..2 * (problem.alphabet_size + 1))
+        let sorts = model::sort_count(problem.alphabet_size)
+            .expect("a validated role problem has a representable sort layout");
+        let dimensions: Vec<_> = (0..sorts)
             .map(|i| Int::new_const(format!("ell{i}")))
             .collect();
 

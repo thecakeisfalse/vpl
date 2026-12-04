@@ -34,3 +34,11 @@ fn table_rows_reject_holes_missing_operand_dimensions_and_overflow() {
     assert_eq!(Op::P(0, 0, 1).table_rows(&[usize::MAX, 1, 2]), None);
     assert_eq!(Op::P(0, 0, 1).table_rows(&[usize::MAX, 1, 0]), Some(0));
 }
+
+#[test]
+fn sort_count_checks_both_addition_and_multiplication_overflow() {
+    assert_eq!(sort_count(0), Some(2));
+    assert_eq!(sort_count(96), Some(194));
+    assert_eq!(sort_count(usize::MAX), None);
+    assert_eq!(sort_count(usize::MAX / 2), None);
+}

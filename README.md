@@ -373,7 +373,8 @@ let learner = Learner::default().with_explorer(HybridExplorer);
 
 ## Ограничения представления и политика поиска
 
-`kernel::MAX_DIMENSION` и `MAX_ALPHABET_SIZE` задают ограничения текущего learner.
+Общего ограничения на число символов алфавита нет; размеры sort layout проверяются
+на переполнение `usize`. `kernel::MAX_DIMENSION` ограничивает ранг текущего learner.
 Отдельный crate `gf2` поддерживает векторы и матрицы размерности от 0 до 64;
 ширина представления задаётся `gf2::Vector::CAPACITY`. Native learner пока ограничен
 суммарным rank 63. Битовые индексы служебных bitmap поиска не являются векторами GF(2).

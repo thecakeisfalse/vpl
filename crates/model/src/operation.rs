@@ -128,6 +128,12 @@ impl Op {
     }
 }
 
+/// Number of B_s/F_s sorts, including the root module.
+/// Returns `None` when the layout cannot be indexed by `usize`.
+pub fn sort_count(alphabet_size: usize) -> Option<usize> {
+    alphabet_size.checked_add(1)?.checked_mul(2)
+}
+
 /// Complete operation set for the given visibility partition.
 pub fn signature(roles: &[Role]) -> Vec<Op> {
     let sorts = std::iter::once(0)

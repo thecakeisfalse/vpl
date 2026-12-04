@@ -47,7 +47,7 @@ fn constructor_rejects_bad_counts_shapes_and_high_bits() {
     data.dimensions[0] = 63;
     data.dimensions[1] = 1;
     assert!(Model::new(&kernel::ExactKernel, data).is_err());
-    assert!(Model::rejecting(&kernel::ExactKernel, 65).is_err());
+    assert!(Model::rejecting(&kernel::ExactKernel, usize::MAX).is_err());
 }
 
 fn universal() -> crate::Result<Model<'static, kernel::ExactKernel>> {
@@ -138,5 +138,59 @@ fn empty_alphabet_can_accept_epsilon_without_any_transitions() -> crate::Result<
     assert!(model.accepts_indices(&[])?);
     assert!(automaton.accepts_indices(&[])?);
     assert_eq!(automaton.transitions().count(), 0);
+    Ok(())
+}
+
+#[test]
+fn large_alphabet_models_preserve_internal_and_nested_high_index_symbols() -> crate::Result<()> {
+    let mut roles = vec![Role::Internal; 96];
+    let mut dimensions = vec![0; 194];
+
+    roles[70] = Role::Call;
+    roles[95] = Role::Return;
+    dimensions[0] = 1;
+    dimensions[1] = 1;
+    dimensions[142] = 1;
+    dimensions[143] = 1;
+
+    let tables = signature(&roles)
+        .into_iter()
+        .map(|op| {
+            let rows = op
+                .table_rows(&dimensions)
+                .expect("fixture sort indices and dimensions are valid");
+            let value = u64::from(!matches!(op, Op::D(_) | Op::K(..)));
+
+            (op, vec![value; rows])
+        })
+        .collect();
+    let model = Model::new(
+        &kernel::ExactKernel,
+        ModelData {
+            roles,
+            dimensions,
+            tables,
+            final_vector: 1,
+        },
+    )?;
+    let vpa = crate::Vpa::from_model(&model, crate::ExportLimits::default())?;
+
+    for (word, expected) in [
+        (vec![], true),
+        (vec![64, 94], true),
+        (vec![70, 64, 70, 94, 95, 95], true),
+        (vec![70, 64], false),
+        (vec![95], false),
+        (vec![70, 95, 95], false),
+    ] {
+        assert_eq!(model.accepts_indices(&word)?, expected, "word {word:?}");
+        assert_eq!(vpa.accepts_indices(&word)?, expected, "word {word:?}");
+    }
+
+    let accepted = crate::LinearTreeAutomaton::constant(&kernel::ExactKernel, 96, true)?;
+    let universal = crate::VpaHypothesis::from_automaton(vec![Role::Internal; 96], accepted)?;
+
+    assert!(universal.accepts_indices(&[95, 64, 70])?);
+    assert!(!Model::rejecting(&kernel::ExactKernel, 96)?.accepts_indices(&[95])?);
     Ok(())
 }

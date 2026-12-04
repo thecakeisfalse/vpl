@@ -24,12 +24,6 @@ pub enum Error {
         /// Size used to encode the word.
         actual: usize,
     },
-    /// The count kernel supports at most 64 alphabet entries.
-    #[error("alphabet size {actual} exceeds limit 64")]
-    AlphabetLimit {
-        /// Requested size.
-        actual: usize,
-    },
     /// An exact rational intermediate does not fit in i128.
     #[error("exact rational arithmetic exceeds i128")]
     ArithmeticLimit,

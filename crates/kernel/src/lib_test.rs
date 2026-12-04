@@ -51,14 +51,8 @@ fn alphabet_supports_atomic_enums_and_reports_invalid_inputs() {
 }
 
 #[test]
-fn count_limits_empty_alphabet_and_fractional_pivots() {
-    assert!(CountConstraints::new(64).is_ok());
-    assert_eq!(
-        CountConstraints::new(65).unwrap_err(),
-        Error::AlphabetLimit { actual: 65 }
-    );
-
-    let mut empty = CountConstraints::new(0).unwrap();
+fn empty_alphabet_and_fractional_pivots() {
+    let mut empty = CountConstraints::new(0);
 
     assert!(!empty.add(&[]).unwrap());
 
@@ -67,7 +61,7 @@ fn count_limits_empty_alphabet_and_fractional_pivots() {
     assert_eq!(cursor.step(&empty).unwrap(), RoleStep::Candidate(vec![]));
     assert_eq!(cursor.step(&empty).unwrap(), RoleStep::Exhausted);
 
-    let mut kernel = CountConstraints::new(2).unwrap();
+    let mut kernel = CountConstraints::new(2);
 
     kernel.add(&[0, 0, 1]).unwrap();
 

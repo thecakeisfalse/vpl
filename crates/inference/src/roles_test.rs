@@ -81,3 +81,16 @@ fn malformed_constraints_fail_before_indexing_or_signed_overflow() {
         assert!(!problem.allows(&[Role::Internal]));
     }
 }
+
+#[test]
+fn a_numeric_alphabet_with_unrepresentable_sort_layout_is_rejected() {
+    let problem = RoleProblem {
+        alphabet_size: usize::MAX,
+        rank_limit: 2,
+        excluded: &[],
+        bounds: &[],
+    };
+
+    assert!(problem.validate().is_err());
+    assert!(!problem.allows(&[]));
+}

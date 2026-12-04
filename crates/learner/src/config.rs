@@ -1,7 +1,7 @@
 //! Learning budgets and validation of caller configuration.
 
 use crate::{Error, Result};
-use kernel::{MAX_ALPHABET_SIZE, MAX_DIMENSION};
+use kernel::MAX_DIMENSION;
 use std::time::Duration;
 
 const AUTOMATIC_WORKER_CAP: usize = 729;
@@ -83,13 +83,6 @@ impl LearningConfig {
     }
 
     pub(crate) fn limits(&self, alphabet_size: usize) -> Result<Limits> {
-        if alphabet_size > MAX_ALPHABET_SIZE {
-            return Err(kernel::Error::AlphabetLimit {
-                actual: alphabet_size,
-            }
-            .into());
-        }
-
         let invalid = |field, reason| Error::InvalidLearningConfig { field, reason };
 
         if alphabet_size == 0 {
@@ -97,6 +90,10 @@ impl LearningConfig {
                 "alphabet_size",
                 "learning requires at least one symbol",
             ));
+        }
+
+        if model::sort_count(alphabet_size).is_none() {
+            return Err(invalid("alphabet_size", "sort count overflows usize"));
         }
 
         for (field, value) in [
@@ -124,9 +121,17 @@ impl LearningConfig {
         }
 
         let workers = self.workers.unwrap_or_else(|| {
-            2 * (0..alphabet_size)
-                .fold(1usize, |n, _| n.saturating_mul(kernel::Role::ALL.len()))
-                .min(AUTOMATIC_WORKER_CAP)
+            let mut assignments = 1usize;
+
+            for _ in 0..alphabet_size {
+                if assignments >= AUTOMATIC_WORKER_CAP {
+                    break;
+                }
+
+                assignments = assignments.saturating_mul(kernel::Role::ALL.len());
+            }
+
+            2 * assignments.min(AUTOMATIC_WORKER_CAP)
         });
 
         if workers == 0 {

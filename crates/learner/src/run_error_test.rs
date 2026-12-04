@@ -180,13 +180,6 @@ fn every_owned_inference_limit_preserves_its_normal_stop_scope_and_cause() {
             false,
             false,
         ),
-        (
-            InferenceLimit::KernelLimit {
-                source: kernel::Error::AlphabetLimit { actual: 65 },
-            },
-            false,
-            false,
-        ),
         (InferenceLimit::LocalHypTensorCellCap, false, false),
         (InferenceLimit::LocalReachabilityWorkCap, false, false),
         (InferenceLimit::RankLimit, false, true),

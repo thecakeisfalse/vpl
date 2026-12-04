@@ -83,7 +83,7 @@ mod rank_recovery_tests {
     #[test]
     fn other_count_failures_preserve_live_state_and_propagate_the_original_error() {
         for failure in [
-            count_error(::kernel::Error::AlphabetLimit { actual: 65 }),
+            count_error(::kernel::Error::UnknownSymbol { position: 0 }),
             count_error(::kernel::Error::SingularMatrix),
         ] {
             let rt = periodic_runtime(2, 0);

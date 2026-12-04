@@ -41,9 +41,7 @@ const REFIT_QUANTUM: usize = 64;
 
 fn count_error(error: ::kernel::Error) -> RunError {
     match error {
-        ::kernel::Error::AlphabetLimit { .. } | ::kernel::Error::ArithmeticLimit => {
-            InferenceLimit::KernelLimit { source: error }.into()
-        }
+        ::kernel::Error::ArithmeticLimit => InferenceLimit::KernelLimit { source: error }.into(),
         other => RunError::Kernel(other),
     }
 }

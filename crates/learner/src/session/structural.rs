@@ -506,7 +506,10 @@ fn find_anchors<'k, K: Kernel, A: TreeAutomaton + 'k>(
     let mut word = Vec::new();
 
     let mut first = None;
-    let extra = (2 * alphabet * alphabet).min(limits.mq / DISCOVERY_MQ_DIVISOR);
+    let extra = alphabet
+        .saturating_mul(alphabet)
+        .saturating_mul(2)
+        .min(limits.mq / DISCOVERY_MQ_DIVISOR);
 
     while rt.mq < limits.mq {
         let positive = ask(rt, &word)?;

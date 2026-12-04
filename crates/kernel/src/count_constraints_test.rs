@@ -54,7 +54,7 @@ fn exact_free_coordinates_match_independent_ternary_enumeration() -> Result<()> 
                 }
             }
 
-            let mut constraints = CountConstraints::new(alphabet_size)?;
+            let mut constraints = CountConstraints::new(alphabet_size);
 
             for word in &words {
                 constraints.add(word)?;
@@ -94,7 +94,7 @@ fn exact_free_coordinates_match_independent_ternary_enumeration() -> Result<()> 
 
 #[test]
 fn dependent_prefix_constraints_matter_and_rank_changes_reset() -> Result<()> {
-    let mut constraints = CountConstraints::new(2)?;
+    let mut constraints = CountConstraints::new(2);
 
     constraints.add(&[0, 1])?;
 
@@ -132,14 +132,12 @@ fn overflow_is_error_and_arithmetic_is_exact() -> Result<()> {
         Rational::new(-2, 3)?.mul(Rational::new(-9, 4)?)?,
         Rational::new(3, 2)?
     );
-    assert!(CountConstraints::new(64).is_ok());
-    assert!(CountConstraints::new(65).is_err());
     Ok(())
 }
 
 #[test]
 fn invalid_index_preserves_count_constraints_and_candidate_order() -> Result<()> {
-    let mut constraints = CountConstraints::new(2)?;
+    let mut constraints = CountConstraints::new(2);
 
     constraints.add(&[0, 1])?;
 
@@ -174,7 +172,7 @@ fn arithmetic_failure_preserves_equations() {
 
 #[test]
 fn unconstrained_roles_follow_ternary_order_and_finish_once() -> Result<()> {
-    let constraints = CountConstraints::new(3)?;
+    let constraints = CountConstraints::new(3);
     let mut cursor = Cursor::new(&constraints);
 
     for first in Role::ALL {

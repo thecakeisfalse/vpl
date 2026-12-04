@@ -13,7 +13,9 @@ pub enum RoleStep {
     Exhausted,
 }
 
-/// Mutable count constraints with independently owned traversal positions.
+/// Symbol-count equations constraining roles of well-matched positive words.
+/// Each word requires `sum(count(symbol) * role.delta()) == 0`.
+/// Scans have independent positions; prefix balance is checked separately.
 pub trait CountSpace {
     /// Traversal state without borrowing or owning the count constraints.
     type Scan;

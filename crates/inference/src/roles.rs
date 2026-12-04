@@ -1,6 +1,6 @@
 //! Solver-independent visibility-role constraints and solving contract.
 
-use kernel::{MAX_ALPHABET_SIZE, Role};
+use kernel::Role;
 
 /// A conditional dimension bound applies when its visibility guard holds.
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
@@ -90,7 +90,7 @@ pub(crate) fn within_rank(dimensions: impl IntoIterator<Item = usize>, rank: usi
 /// distinct sorts add. Excluded role vectors must never be returned.
 /// No SMT syntax, target oracle, or mutable learning state crosses this interface.
 pub struct RoleProblem<'a> {
-    /// Ordered raw alphabet size, at most 64.
+    /// Number of symbols in the ordered raw alphabet.
     pub alphabet_size: usize,
     /// Inclusive limit on the sum of required dimensions.
     pub rank_limit: usize,
@@ -105,18 +105,15 @@ impl RoleProblem<'_> {
     pub fn validate(&self) -> Result<(), SolverError> {
         let bad = |message: &str| Err(SolverError(message.into()));
 
-        if self.alphabet_size > MAX_ALPHABET_SIZE {
-            return bad("solver_problem_alphabet");
-        }
+        let sorts = model::sort_count(self.alphabet_size)
+            .ok_or_else(|| SolverError("solver_problem_sort_count_overflow".into()))?;
 
         if self.excluded.iter().any(|t| t.len() != self.alphabet_size) {
             return bad("solver_problem_exclusion");
         }
 
         for bound in self.bounds {
-            if bound.sort >= 2 * (self.alphabet_size + 1)
-                || bound.guard.call.is_some_and(|c| c >= self.alphabet_size)
-            {
+            if bound.sort >= sorts || bound.guard.call.is_some_and(|c| c >= self.alphabet_size) {
                 return bad("solver_problem_guard");
             }
 
@@ -145,8 +142,10 @@ impl RoleProblem<'_> {
             return false;
         }
 
+        let sorts = model::sort_count(self.alphabet_size)
+            .expect("a validated role problem has a representable sort layout");
         let dimensions = select_dimensions(
-            2 * (self.alphabet_size + 1),
+            sorts,
             roles,
             self.bounds.iter().map(|bound| GuardedDimension {
                 sort: bound.sort,

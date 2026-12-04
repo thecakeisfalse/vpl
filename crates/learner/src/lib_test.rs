@@ -944,3 +944,44 @@ fn a_bootstrap_factory_failure_preserves_its_concrete_cause_without_querying() {
     assert!(cause.to_string().contains("verified positive word"));
     assert_eq!(calls, 0);
 }
+
+#[test]
+fn the_public_learner_fits_a_low_rank_language_over_large_alphabets() -> learner::Result<()> {
+    let config = LearningConfig {
+        mq: 1_000,
+        workers: Some(2),
+        live_workers: 2,
+        word: 4,
+        height: 32,
+        ..config()
+    };
+
+    for alphabet in [96, 257] {
+        let mut physical = 0;
+        let result = learn_indices(
+            alphabet,
+            |word| {
+                assert!(word.iter().all(|&symbol| symbol < alphabet));
+                physical += 1;
+                true
+            },
+            &[],
+            &config,
+        )?;
+        let model = result
+            .model()
+            .expect("the universal target has a rank-two representation");
+
+        assert_eq!(result.stats().mq, physical);
+        assert!(result.stats().fits > 0);
+        assert!(result.stats().kernel_rows > 0);
+        assert!(result.model_validation_error().is_none());
+        assert_eq!(model.alphabet_size(), alphabet);
+
+        for symbol in 0..alphabet {
+            assert!(model.accepts_indices(&[symbol, alphabet - 1, symbol, 64])?);
+        }
+    }
+
+    Ok(())
+}

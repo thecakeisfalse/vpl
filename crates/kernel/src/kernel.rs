@@ -70,7 +70,7 @@ impl Kernel for ExactKernel {
     }
 
     fn counts(&self, alphabet_size: usize) -> Result<Self::Counts> {
-        CountConstraints::new(alphabet_size)
+        Ok(CountConstraints::new(alphabet_size))
     }
 }
 

@@ -50,3 +50,21 @@ fn invalid_config_never_calls_oracle() {
 
     assert!(overflow.validate(2).is_err());
 }
+
+#[test]
+fn large_alphabets_use_the_existing_worker_budget_without_a_symbol_cap() -> crate::Result<()> {
+    let config = LearningConfig::default();
+
+    for alphabet in [65, 96, 1_000_000] {
+        assert_eq!(config.limits(alphabet)?.workers, 1458);
+    }
+
+    assert!(matches!(
+        config.validate(usize::MAX),
+        Err(Error::InvalidLearningConfig {
+            field: "alphabet_size",
+            ..
+        })
+    ));
+    Ok(())
+}

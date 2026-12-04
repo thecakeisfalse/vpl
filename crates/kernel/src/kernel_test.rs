@@ -75,3 +75,30 @@ fn typed_algebra_preserves_shapes_native_limits_and_error_causes() -> Result<()>
     );
     Ok(())
 }
+
+#[test]
+fn count_equations_and_scans_keep_symbols_above_bit_width_distinct() -> Result<()> {
+    let mut counts = ExactKernel.counts(96)?;
+
+    assert!(counts.add(&[70, 95])?);
+    assert_eq!(counts.rank(), 1);
+
+    let mut scan = counts.scan();
+
+    assert_eq!(
+        counts.step(&mut scan)?,
+        RoleStep::Candidate(vec![Role::Internal; 96])
+    );
+    assert!(matches!(counts.step(&mut scan)?, RoleStep::Candidate(_)));
+
+    let RoleStep::Candidate(roles) = counts.step(&mut scan)? else {
+        panic!("the third assignment balances the final free symbol with its pivot");
+    };
+
+    assert_eq!(roles[70], Role::Call);
+    assert_eq!(roles[95], Role::Return);
+    assert_eq!(roles[6], Role::Internal);
+    assert_eq!(roles[31], Role::Internal);
+    assert!(ExactKernel.balanced(&[70, 64, 95], &roles));
+    Ok(())
+}

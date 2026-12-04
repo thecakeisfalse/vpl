@@ -4,7 +4,7 @@
 //! most one free-coordinate assignment and preserves checked rational arithmetic.
 
 use crate::rational::Rational;
-use crate::{CountSpace, Error, MAX_ALPHABET_SIZE, Result, Role, RoleStep};
+use crate::{CountSpace, Error, Result, Role, RoleStep};
 
 /// Check balanced prefixes and final height for indexed visibility roles.
 /// Unknown symbol indices return false.
@@ -47,21 +47,12 @@ pub struct CountConstraints {
 }
 
 impl CountConstraints {
-    /// Start with no equations over at most 64 alphabet symbols.
-    ///
-    /// # Errors
-    /// Rejects an alphabet larger than the supported representation.
-    pub fn new(alphabet_size: usize) -> Result<Self> {
-        if alphabet_size > MAX_ALPHABET_SIZE {
-            return Err(Error::AlphabetLimit {
-                actual: alphabet_size,
-            });
-        }
-
-        Ok(Self {
+    /// Start with no equations over the supplied alphabet.
+    pub fn new(alphabet_size: usize) -> Self {
+        Self {
             alphabet_size,
             rows: vec![],
-        })
+        }
     }
 
     /// Number of independent count equations.

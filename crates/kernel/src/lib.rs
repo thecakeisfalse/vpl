@@ -7,7 +7,7 @@
 //! use kernel::RoleStep;
 //! use kernel::count_constraints::{CountConstraints, Cursor, balanced};
 //!
-//! let mut constraints = CountConstraints::new(3)?;
+//! let mut constraints = CountConstraints::new(3);
 //!
 //! constraints.add(&[2])?;
 //! constraints.add(&[0, 2, 1])?;
@@ -40,6 +40,6 @@ pub use alphabet::{Alphabet, Word};
 pub use count_space::{CountSpace, RoleStep};
 pub use error::{Error, Result};
 pub use kernel::{ExactKernel, Kernel};
-pub use limits::{MAX_ALPHABET_SIZE, MAX_DIMENSION};
+pub use limits::MAX_DIMENSION;
 pub use rational::gcd;
 pub use role::Role;

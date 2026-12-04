@@ -118,3 +118,38 @@ fn empty_alphabet_and_excluded_empty_assignment_have_distinct_results() {
     problem.excluded = &excluded;
     assert_eq!(solver.solve(&problem).unwrap(), SolveOutcome::Unsat);
 }
+
+#[test]
+fn native_solver_preserves_independent_roles_above_symbol_64() -> Result<(), SolverError> {
+    let mut call_equation = vec![0; 96];
+    let mut return_equation = vec![0; 96];
+
+    call_equation[70] = 1;
+    return_equation[95] = -1;
+
+    let bounds = [call_equation, return_equation].map(|row| RoleBound {
+        sort: 0,
+        minimum: 2,
+        guard: RoleGuard {
+            call: None,
+            rows: vec![row],
+            disabled: false,
+        },
+    });
+    let problem = RoleProblem {
+        alphabet_size: 96,
+        rank_limit: 1,
+        excluded: &[],
+        bounds: &bounds,
+    };
+    let mut solver = Z3Solver::default();
+    let SolveOutcome::Sat(roles) = solver.solve(&problem)? else {
+        panic!("the guarded bounds admit a call at 70 and a return at 95");
+    };
+
+    assert_eq!(roles.len(), 96);
+    assert_eq!(roles[70], Role::Call);
+    assert_eq!(roles[95], Role::Return);
+    assert!(problem.allows(&roles));
+    Ok(())
+}
