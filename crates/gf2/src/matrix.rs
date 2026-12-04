@@ -80,8 +80,13 @@ impl Matrix {
     /// # Errors
     /// Rejects a dimension larger than capacity.
     pub fn identity(dimension: usize) -> Result<Self> {
-        check_dimension(dimension)?;
-        Self::from_packed_rows(dimension, (0..dimension).map(|index| 1u64 << index))
+        let mut identity = Self::zeros(dimension, dimension)?;
+
+        for coordinate in 0..dimension {
+            identity.set(coordinate, coordinate, true)?;
+        }
+
+        Ok(identity)
     }
 
     /// Set one coefficient without changing the matrix shape.
@@ -107,7 +112,27 @@ impl Matrix {
     /// Reduce in place to reduced row echelon form and return pivot columns.
     /// Gaussian elimination uses only row swaps and XORs over GF(2).
     pub fn row_reduce(&mut self) -> Vec<usize> {
-        eliminate(&mut self.rows, self.columns, None)
+        eliminate(self, None)
+    }
+
+    fn swap_rows(&mut self, left: usize, right: usize) {
+        self.rows.swap(left, right);
+    }
+
+    fn xor_rows(&mut self, target: usize, source: usize) {
+        let target_row = Vector {
+            length: self.columns,
+            bits: self.rows[target],
+        };
+        let source_row = Vector {
+            length: self.columns,
+            bits: self.rows[source],
+        };
+
+        self.rows[target] = target_row
+            .xor(source_row)
+            .expect("rows from the same matrix have equal checked lengths")
+            .bits();
     }
 }
 
@@ -184,18 +209,15 @@ impl<S: AsRef<[u64]>> Matrix<S> {
     pub fn left_mul(&self, vector: Vector) -> Result<Vector> {
         check_length(self.rows.as_ref().len(), vector.len())?;
 
-        let mut bits = 0;
+        let mut output = Vector::zeros(self.columns)?;
 
-        for (index, &row) in self.rows.as_ref().iter().enumerate() {
-            if vector.bits() >> index & 1 != 0 {
-                bits ^= row;
+        for (selected, row) in vector.iter().zip(self.rows()) {
+            if selected {
+                output = output.xor(row)?;
             }
         }
 
-        Ok(Vector {
-            length: self.columns,
-            bits,
-        })
+        Ok(output)
     }
 
     /// Multiply this matrix by a column vector: A x.
@@ -205,16 +227,13 @@ impl<S: AsRef<[u64]>> Matrix<S> {
     pub fn mul_vector(&self, vector: Vector) -> Result<Vector> {
         check_length(self.columns, vector.len())?;
 
-        let mut bits = 0;
+        let mut output = Vector::zeros(self.rows.as_ref().len())?;
 
-        for (index, &row) in self.rows.as_ref().iter().enumerate() {
-            bits |= u64::from((row & vector.bits()).count_ones() % 2 == 1) << index;
+        for (coordinate, row) in self.rows().enumerate() {
+            output.set(coordinate, row.dot(vector)?)?;
         }
 
-        Ok(Vector {
-            length: self.rows.as_ref().len(),
-            bits,
-        })
+        Ok(output)
     }
 
     /// Multiply matrices over GF(2).
@@ -236,18 +255,18 @@ impl<S: AsRef<[u64]>> Matrix<S> {
 
     /// Return the transpose without changing the borrowed storage.
     pub fn transpose(&self) -> Matrix {
-        let mut rows = vec![0; self.columns];
+        let mut transposed = Matrix::zeros(self.columns, self.rows.as_ref().len())
+            .expect("transposing a checked matrix preserves supported dimensions");
 
-        for (column, output) in rows.iter_mut().enumerate() {
-            for (row, &bits) in self.rows.as_ref().iter().enumerate() {
-                *output |= ((bits >> column) & 1) << row;
+        for (row, vector) in self.rows().enumerate() {
+            for (column, coefficient) in vector.iter().enumerate() {
+                transposed
+                    .set(column, row, coefficient)
+                    .expect("transposed coordinates come from the original checked shape");
             }
         }
 
-        Matrix {
-            columns: self.rows.as_ref().len(),
-            rows,
-        }
+        transposed
     }
 
     /// Compute the inverse using Gaussian elimination.
@@ -262,9 +281,9 @@ impl<S: AsRef<[u64]>> Matrix<S> {
             });
         }
 
-        let mut reduced = self.rows.as_ref().to_vec();
+        let mut reduced = self.to_owned();
         let mut inverse = Matrix::identity(self.columns)?;
-        let pivots = eliminate(&mut reduced, self.columns, Some(&mut inverse.rows));
+        let pivots = eliminate(&mut reduced, Some(&mut inverse));
 
         if pivots.len() != self.columns {
             return Err(Error::SingularMatrix);
@@ -274,31 +293,33 @@ impl<S: AsRef<[u64]>> Matrix<S> {
     }
 }
 
-fn eliminate(rows: &mut [u64], columns: usize, mut companion: Option<&mut [u64]>) -> Vec<usize> {
+fn eliminate(matrix: &mut Matrix, mut companion: Option<&mut Matrix>) -> Vec<usize> {
+    let (row_count, column_count) = matrix.shape();
     let mut pivots = Vec::new();
 
-    for column in 0..columns {
+    for column in 0..column_count {
         let pivot_row = pivots.len();
-        let Some(selected) = (pivot_row..rows.len()).find(|&row| rows[row] >> column & 1 != 0)
+        let Some(selected) =
+            (pivot_row..row_count).find(|&row| matrix.get(row, column) == Some(true))
         else {
             continue;
         };
 
-        rows.swap(pivot_row, selected);
+        matrix.swap_rows(pivot_row, selected);
 
         if let Some(other) = companion.as_mut() {
-            other.swap(pivot_row, selected);
+            other.swap_rows(pivot_row, selected);
         }
 
-        for row in 0..rows.len() {
-            if row == pivot_row || rows[row] >> column & 1 == 0 {
+        for row in 0..row_count {
+            if row == pivot_row || matrix.get(row, column) == Some(false) {
                 continue;
             }
 
-            rows[row] ^= rows[pivot_row];
+            matrix.xor_rows(row, pivot_row);
 
             if let Some(other) = companion.as_mut() {
-                other[row] ^= other[pivot_row];
+                other.xor_rows(row, pivot_row);
             }
         }
 
