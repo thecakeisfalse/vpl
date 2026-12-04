@@ -4,6 +4,7 @@ use crate::run_error::RunError;
 use crate::{Error, LearningStats, RankCertificate, SeedReport, SolverMetrics, session::run};
 use kernel::Role;
 use model::{ModelOperation, TreeAutomaton, VpaHypothesis};
+use std::result::Result;
 use std::{collections::BTreeMap, rc::Rc, time::Instant};
 
 /// A practical bounded outcome, with complete work telemetry.
@@ -180,7 +181,7 @@ impl<A: TreeAutomaton> LearningResult<A> {
     }
 
     /// Optional acquisition diagnostics, with ordinary automatic memory ownership.
-    pub fn acquisition_report(&self) -> std::result::Result<Option<String>, RunError> {
+    pub fn acquisition_report(&self) -> Result<Option<String>, RunError> {
         self.outcome
             .acq
             .as_ref()

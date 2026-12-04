@@ -1,5 +1,7 @@
 use super::*;
-use crate::{Error, LinearTreeAutomaton, LinearTreeData, ModelOperation as Op};
+use crate::{
+    Error, LinearTreeAutomaton, LinearTreeData, ModelOperation as Op, Result as ModelResult,
+};
 use kernel::Role;
 use std::collections::BTreeMap;
 
@@ -33,7 +35,7 @@ impl TreeAutomaton for Tabular {
     }
 }
 
-fn accepts_length<A: TreeAutomaton>(automaton: &A, length: usize) -> crate::Result<bool> {
+fn accepts_length<A: TreeAutomaton>(automaton: &A, length: usize) -> ModelResult<bool> {
     let mut state = automaton.transition(Op::E(0), &[])?;
 
     for _ in 0..length {

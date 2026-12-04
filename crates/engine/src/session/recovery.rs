@@ -8,8 +8,7 @@ use crate::{
 use inference::Limit as InferenceLimit;
 use kernel::Kernel;
 
-use crate::run_error::Result;
-use crate::run_error::{RunError, StopReason};
+use crate::run_error::{RunError, RunResult, StopReason};
 use crate::session::structural;
 use inference::RecoveryAdapter;
 use inference::hypothesis::TreeHypothesis;
@@ -50,7 +49,7 @@ impl<'k, K: Kernel, A: TreeAutomaton + 'k> Recovery<'k, K, A> {
         rt: &Shared<'_, 'k, K, A>,
         alphabet: usize,
         first: &[usize],
-    ) -> Result<()> {
+    ) -> RunResult<()> {
         let r = rt.borrow();
         let start = r.stats.mq;
         let allowance =
@@ -107,7 +106,7 @@ impl<'k, K: Kernel, A: TreeAutomaton + 'k> Recovery<'k, K, A> {
         rt: &Shared<'_, 'k, K, A>,
         alphabet: usize,
         seeds: &[Vec<usize>],
-    ) -> Result<Option<TreeHypothesis<A>>> {
+    ) -> RunResult<Option<TreeHypothesis<A>>> {
         let Some(adapter) = self.adapter else {
             return Ok(None);
         };

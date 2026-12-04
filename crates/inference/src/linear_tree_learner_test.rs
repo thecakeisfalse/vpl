@@ -2,6 +2,7 @@ use super::*;
 use crate::tree::Arena;
 use crate::{EnumerationStep, FitLimits, TermEnumeration};
 use kernel::ExactKernel;
+use model::Result as ModelResult;
 use model::TreeAutomaton;
 use std::{
     cell::RefCell,
@@ -446,7 +447,7 @@ mod replaceable_learning {
             [Op::E(0), Op::I(0, 0), Op::U(0)].into_iter()
         }
 
-        fn transition(&self, op: Op, children: &[LengthState]) -> model::Result<LengthState> {
+        fn transition(&self, op: Op, children: &[LengthState]) -> ModelResult<LengthState> {
             match (op, children) {
                 (Op::E(0), []) => Ok(LengthState::Empty),
                 (Op::I(0, 0), [_]) => Ok(LengthState::Nonempty),

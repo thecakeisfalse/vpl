@@ -4,6 +4,7 @@ use engine::{
     ConditionalPolicy, LearningConfig, RoleProblem, RoleSolver, SolveOutcome, SolverError,
 };
 use kernel::Role;
+use model::Result as ModelResult;
 use std::time::Duration;
 
 fn config() -> LearningConfig {
@@ -247,7 +248,7 @@ mod explicit_tree_output {
     impl ExplicitAutomaton {
         fn from_linear<K: kernel::Kernel>(
             linear: &LinearTreeAutomaton<'_, K>,
-        ) -> model::Result<Self> {
+        ) -> ModelResult<Self> {
             if linear.dimensions().iter().any(|&dimension| dimension > 4) {
                 return Err(model::ExportError::StateLimit { limit: 16 }.into());
             }
@@ -298,7 +299,7 @@ mod explicit_tree_output {
             self.tables.keys().copied()
         }
 
-        fn transition(&self, operation: Op, children: &[State]) -> model::Result<State> {
+        fn transition(&self, operation: Op, children: &[State]) -> ModelResult<State> {
             let table = self
                 .tables
                 .get(&operation)

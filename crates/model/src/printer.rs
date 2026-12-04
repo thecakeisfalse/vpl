@@ -1,7 +1,11 @@
 //! Replaceable presentation of a learned model and its original alphabet.
 
-use crate::{ExportLimits, LinearTreeAutomaton, Model, TreeAutomaton, Vpa, VpaHypothesis};
+use crate::{
+    ExportLimits, LinearTreeAutomaton, Model, Result as ModelResult, TreeAutomaton, Vpa,
+    VpaHypothesis,
+};
 use kernel::{Alphabet, Kernel};
+use std::result::Result;
 
 /// A custom printer receives the selected tree representation and its word interpretation.
 /// The alphabet must have the original symbol order. Printing receives no oracle.
@@ -14,7 +18,7 @@ pub trait ModelPrinter<S, A: TreeAutomaton> {
         &self,
         model: &VpaHypothesis<A>,
         alphabet: &Alphabet<S>,
-    ) -> std::result::Result<String, Self::Error>;
+    ) -> Result<String, Self::Error>;
 }
 
 /// Default Graphviz printer for the equivalent ordinary deterministic VPA.
@@ -27,7 +31,7 @@ pub struct DotPrinter {
 impl<'k, S: std::fmt::Debug, K: Kernel> ModelPrinter<S, LinearTreeAutomaton<'k, K>> for DotPrinter {
     type Error = crate::Error;
 
-    fn print(&self, model: &Model<'k, K>, alphabet: &Alphabet<S>) -> crate::Result<String> {
+    fn print(&self, model: &Model<'k, K>, alphabet: &Alphabet<S>) -> ModelResult<String> {
         if model.alphabet_size() != alphabet.len() {
             return Err(kernel::Error::AlphabetMismatch {
                 expected: model.alphabet_size(),
@@ -47,7 +51,7 @@ impl DotPrinter {
         &self,
         automaton: &Vpa,
         alphabet: &Alphabet<S>,
-    ) -> crate::Result<String> {
+    ) -> ModelResult<String> {
         crate::automaton_display::dot(automaton, alphabet)
     }
 }

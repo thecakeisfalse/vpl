@@ -2,9 +2,13 @@
 
 use inference::Limit as InferenceLimit;
 use std::sync::Arc;
+use std::{
+    fmt::{Formatter, Result as FmtResult},
+    result::Result,
+};
 
 /// A run operation preserving global stop and failure classification.
-pub(crate) type Result<T> = std::result::Result<T, RunError>;
+pub(crate) type RunResult<T> = Result<T, RunError>;
 
 /// A cloneable cause that dereferences to the original concrete error.
 /// It deliberately leaves the Error implementation to that original error.
@@ -44,7 +48,7 @@ impl<E: ?Sized> AsRef<E> for SharedError<E> {
 }
 
 impl<E: std::fmt::Display + ?Sized> std::fmt::Display for SharedError<E> {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> FmtResult {
         self.0.fmt(formatter)
     }
 }
@@ -332,19 +336,13 @@ impl From<StopReason> for Termination {
 }
 
 impl serde::Serialize for RunError {
-    fn serialize<S: serde::Serializer>(
-        &self,
-        serializer: S,
-    ) -> std::result::Result<S::Ok, S::Error> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_str(self)
     }
 }
 
 impl serde::Serialize for Termination {
-    fn serialize<S: serde::Serializer>(
-        &self,
-        serializer: S,
-    ) -> std::result::Result<S::Ok, S::Error> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_str(self)
     }
 }

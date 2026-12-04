@@ -1,12 +1,11 @@
 //! Schedule fixed-role inference, publications and counterexample delivery.
 
-use crate::run_error::Result;
-use crate::run_error::RunError;
+use crate::run_error::{RunError, RunResult};
 use crate::session::scheduling::recovery_slot_ceiling;
 use crate::session::{Shared, mq, tick};
 use inference::Limit as InferenceLimit;
 use inference::hypothesis::TreeHypothesis;
-use inference::tree::{Arena, Id};
+use inference::tree::{Arena, Id, Result as InferenceResult};
 use inference::{
     Basis, EnumerationStep, FitEvent, FitLimits, RankCertificate, RefinementKind, TermEnumeration,
     TreeLearner, TreeProposal,
@@ -41,11 +40,11 @@ impl<'k, K: Kernel, A: TreeAutomaton + 'k> inference::Observations<'k, K>
         self.0.borrow().raw.get(word).copied()
     }
 
-    async fn query(&self, term: Id) -> inference::tree::Result<bool> {
+    async fn query(&self, term: Id) -> InferenceResult<bool> {
         mq(self.0, term).await.map_err(inference::Error::from)
     }
 
-    async fn checkpoint(&self) -> inference::tree::Result<()> {
+    async fn checkpoint(&self) -> InferenceResult<()> {
         tick(self.0).await.map_err(inference::Error::from)
     }
 
@@ -70,7 +69,7 @@ fn pending_counterexample<'k, K: Kernel, A: TreeAutomaton + 'k>(
     rt: &Shared<'_, 'k, K, A>,
     id: usize,
     h: &TreeHypothesis<A>,
-) -> Result<Option<Id>> {
+) -> RunResult<Option<Id>> {
     let message = rt.borrow_mut().slots.take_refutation(id);
 
     if let Some(w) = message {
@@ -96,7 +95,7 @@ pub(crate) async fn recovery_worker<'k, K: Kernel, A: TreeAutomaton + 'k, L>(
     id: usize,
     branch_ceiling: usize,
     mut learner: L,
-) -> Result<RankCertificate>
+) -> RunResult<RankCertificate>
 where
     L: TreeLearner<'k, K, Automaton = A, Snapshot = Basis, Certificate = RankCertificate>,
 {

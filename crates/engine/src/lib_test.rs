@@ -1,8 +1,7 @@
 //! End-to-end public library checks with unknown visibility roles.
 
-use engine::ConditionalPolicy;
-use engine::{LearningConfig, learn, learn_indices};
-use kernel::{Alphabet, Role};
+use engine::{ConditionalPolicy, LearningConfig, Result as EngineResult, learn, learn_indices};
+use kernel::{Alphabet, Result as KernelResult, Role};
 use std::time::Duration;
 
 fn config() -> LearningConfig {
@@ -117,7 +116,7 @@ impl kernel::Kernel for ScriptedKernel<'_> {
         left
     }
 
-    fn dot(&self, left: gf2::Vector, right: gf2::Vector) -> kernel::Result<bool> {
+    fn dot(&self, left: gf2::Vector, right: gf2::Vector) -> KernelResult<bool> {
         self.calls.dot.set(self.calls.dot.get() + 1);
 
         if left.len() != right.len() {
@@ -139,7 +138,7 @@ impl kernel::Kernel for ScriptedKernel<'_> {
         &self,
         coefficients: gf2::Vector,
         matrix: gf2::MatrixView<'_>,
-    ) -> kernel::Result<gf2::Vector> {
+    ) -> KernelResult<gf2::Vector> {
         let (rows, columns) = matrix.shape();
 
         if coefficients.len() != rows {
@@ -161,7 +160,7 @@ impl kernel::Kernel for ScriptedKernel<'_> {
         gf2::Vector::from_bits(columns, bits).map_err(kernel::Error::from)
     }
 
-    fn invert(&self, matrix: gf2::MatrixView<'_>) -> kernel::Result<gf2::Matrix> {
+    fn invert(&self, matrix: gf2::MatrixView<'_>) -> KernelResult<gf2::Matrix> {
         let (rows, columns) = matrix.shape();
 
         if rows != columns {
@@ -185,12 +184,12 @@ impl kernel::Kernel for ScriptedKernel<'_> {
 
                 gf2::Vector::from_bits(rows, coefficients).map_err(kernel::Error::from)
             })
-            .collect::<kernel::Result<Vec<_>>>()?;
+            .collect::<KernelResult<Vec<_>>>()?;
 
         gf2::Matrix::from_rows(columns, inverse).map_err(kernel::Error::from)
     }
 
-    fn role_constraints(&self, _: usize) -> kernel::Result<Self::Constraints> {
+    fn role_constraints(&self, _: usize) -> KernelResult<Self::Constraints> {
         self.calls.constraints.set(self.calls.constraints.get() + 1);
         Err(kernel::Error::ArithmeticLimit)
     }
@@ -945,7 +944,7 @@ fn a_bootstrap_factory_failure_preserves_its_concrete_cause_without_querying() {
 }
 
 #[test]
-fn the_public_learner_fits_a_low_rank_language_over_large_alphabets() -> engine::Result<()> {
+fn the_public_learner_fits_a_low_rank_language_over_large_alphabets() -> EngineResult<()> {
     let config = LearningConfig {
         mq: 1_000,
         workers: Some(2),

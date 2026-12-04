@@ -1,8 +1,11 @@
 //! Expand the checked linear hypothesis into an ordinary deterministic VPA.
 
-use crate::{Error, ExportError, Model, ModelOperation as Op, Result};
+use crate::{Error, ExportError, Model, ModelOperation as Op, Result as ModelResult};
 use kernel::{Kernel, Role, Word};
-use std::collections::{BTreeMap, VecDeque};
+use std::{
+    collections::{BTreeMap, VecDeque},
+    result::Result,
+};
 
 const DEFAULT_STATE_LIMIT: usize = 4096;
 const DEFAULT_TRANSITION_LIMIT: usize = 65_536;
@@ -60,6 +63,20 @@ pub struct StackSymbol {
     pub call: usize,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum StackCondition {
+    Any,
+    Bottom,
+    Symbol(usize),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct TransitionKey {
+    from: usize,
+    symbol: usize,
+    stack: StackCondition,
+}
+
 /// Ordinary deterministic VPA, accepting by final state after the whole word.
 /// Missing transitions reject. The bottom marker is implicit and never popped.
 #[derive(Clone, Debug)]
@@ -67,7 +84,7 @@ pub struct Vpa {
     roles: Vec<Role>,
     accepting: Vec<bool>,
     stack: Vec<StackSymbol>,
-    transitions: BTreeMap<(usize, usize, Option<usize>), Transition>,
+    transitions: BTreeMap<TransitionKey, Transition>,
 }
 
 impl Vpa {
@@ -110,13 +127,13 @@ impl Vpa {
     }
 
     /// Evaluate an encoded word using only concrete states and stack symbols.
-    pub fn accepts(&self, word: &Word) -> Result<bool> {
+    pub fn accepts(&self, word: &Word) -> ModelResult<bool> {
         word.check_alphabet(self.alphabet_size())?;
         self.accepts_indices(word.as_indices())
     }
 
     /// Validate raw symbol indices and simulate the exported automaton.
-    pub fn accepts_indices(&self, word: &[usize]) -> Result<bool> {
+    pub fn accepts_indices(&self, word: &[usize]) -> ModelResult<bool> {
         if let Some(position) = word
             .iter()
             .position(|&symbol| symbol >= self.alphabet_size())
@@ -128,12 +145,20 @@ impl Vpa {
         let mut stack = Vec::new();
 
         for &symbol in word {
-            let top = if self.roles[symbol] == Role::Return {
-                stack.last().copied()
-            } else {
-                None
+            let stack_condition = match self.roles[symbol] {
+                Role::Internal | Role::Call => StackCondition::Any,
+                Role::Return => stack
+                    .last()
+                    .copied()
+                    .map_or(StackCondition::Bottom, StackCondition::Symbol),
             };
-            let Some(transition) = self.transitions.get(&(state, symbol, top)) else {
+            let key = TransitionKey {
+                from: state,
+                symbol,
+                stack: stack_condition,
+            };
+
+            let Some(transition) = self.transitions.get(&key) else {
                 return Ok(false);
             };
 
@@ -155,7 +180,7 @@ impl Vpa {
 impl Vpa {
     /// Expand the supplied hypothesis into an equivalent ordinary deterministic VPA.
     /// The explicit state space can be exponential; limits bound the complete export.
-    pub fn from_model<K: Kernel>(model: &Model<'_, K>, limits: ExportLimits) -> Result<Self> {
+    pub fn from_model<K: Kernel>(model: &Model<'_, K>, limits: ExportLimits) -> ModelResult<Self> {
         expand(model, limits).map_err(Error::Export)
     }
 }
@@ -186,10 +211,7 @@ struct Expansion<'a, 'k, K: Kernel> {
     internals: Vec<usize>,
 }
 
-fn expand<K: Kernel>(
-    model: &Model<'_, K>,
-    limits: ExportLimits,
-) -> std::result::Result<Vpa, ExportError> {
+fn expand<K: Kernel>(model: &Model<'_, K>, limits: ExportLimits) -> Result<Vpa, ExportError> {
     let symbols = |role| {
         model
             .roles()
@@ -239,7 +261,7 @@ fn expand<K: Kernel>(
 }
 
 impl<K: Kernel> Expansion<'_, '_, K> {
-    fn intern(&mut self, control: Control) -> std::result::Result<usize, ExportError> {
+    fn intern(&mut self, control: Control) -> Result<usize, ExportError> {
         if let Some(&state) = self.index.get(&control) {
             return Ok(state);
         }
@@ -271,7 +293,7 @@ impl<K: Kernel> Expansion<'_, '_, K> {
         symbol: usize,
         control: Control,
         stack: StackAction,
-    ) -> std::result::Result<(), ExportError> {
+    ) -> Result<(), ExportError> {
         if control.prefix == 0 {
             return Ok(());
         }
@@ -282,13 +304,20 @@ impl<K: Kernel> Expansion<'_, '_, K> {
         }
 
         let to = self.intern(control)?;
-        let top = match stack {
-            StackAction::Pop(frame) => Some(frame),
-            _ => None,
+
+        let stack_condition = match stack {
+            StackAction::Internal | StackAction::Push(_) => StackCondition::Any,
+            StackAction::BottomReturn => StackCondition::Bottom,
+            StackAction::Pop(frame) => StackCondition::Symbol(frame),
+        };
+        let key = TransitionKey {
+            from,
+            symbol,
+            stack: stack_condition,
         };
 
         self.vpa.transitions.insert(
-            (from, symbol, top),
+            key,
             Transition {
                 from,
                 symbol,
@@ -299,7 +328,7 @@ impl<K: Kernel> Expansion<'_, '_, K> {
         Ok(())
     }
 
-    fn state(&mut self, state: usize) -> std::result::Result<(), ExportError> {
+    fn state(&mut self, state: usize) -> Result<(), ExportError> {
         let q = self.controls[state];
 
         if q.prefix == 0 {
@@ -385,7 +414,7 @@ impl<K: Kernel> Expansion<'_, '_, K> {
         Ok(())
     }
 
-    fn frame(&mut self, frame: usize) -> std::result::Result<(), ExportError> {
+    fn frame(&mut self, frame: usize) -> Result<(), ExportError> {
         let call = self.vpa.stack[frame].call;
         let module = call + 1;
 
@@ -407,7 +436,7 @@ impl<K: Kernel> Expansion<'_, '_, K> {
         state: usize,
         frame: usize,
         symbol: usize,
-    ) -> std::result::Result<(), ExportError> {
+    ) -> Result<(), ExportError> {
         let stack = self.vpa.stack[frame];
         let caller = self.controls[stack.caller];
         let body = self.controls[state];

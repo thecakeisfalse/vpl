@@ -1,5 +1,4 @@
-use crate::run_error::Result;
-use crate::run_error::{RunError, StopReason};
+use crate::run_error::{RunError, RunResult, StopReason};
 use crate::{config::Limits, session::bootstrap::SeedReport, session::charge};
 use inference::hypothesis::Hyp;
 use kernel::Kernel;
@@ -41,7 +40,7 @@ struct View<'r, 'o, 'k, K: Kernel, A: TreeAutomaton + 'k> {
 }
 
 impl<'o, 'k, K: Kernel, A: TreeAutomaton + 'k> View<'_, 'o, 'k, K, A> {
-    fn check(&self) -> Result<()> {
+    fn check(&self) -> RunResult<()> {
         let r = self.parent.borrow();
         r.check()?;
         if r.start.elapsed() >= self.expires {
@@ -50,7 +49,7 @@ impl<'o, 'k, K: Kernel, A: TreeAutomaton + 'k> View<'_, 'o, 'k, K, A> {
         Ok(())
     }
 
-    fn publication_audit(&self, h: &Hyp<'k, K>) -> Result<Option<()>> {
+    fn publication_audit(&self, h: &Hyp<'k, K>) -> RunResult<Option<()>> {
         for (i, (w, &value)) in self.raw.iter().enumerate() {
             if i % AUDIT_CHECK_INTERVAL == 0 {
                 self.check()?;
@@ -68,7 +67,7 @@ impl<'o, 'k, K: Kernel, A: TreeAutomaton + 'k> View<'_, 'o, 'k, K, A> {
 fn ask<'k, K: Kernel, A: TreeAutomaton + 'k>(
     view: &mut View<'_, '_, 'k, K, A>,
     word: &[usize],
-) -> Result<bool> {
+) -> RunResult<bool> {
     view.check()?;
     charge(view.parent)?;
 
@@ -106,7 +105,7 @@ fn ask<'k, K: Kernel, A: TreeAutomaton + 'k>(
 fn checkpoint<'k, K: Kernel, A: TreeAutomaton + 'k>(
     view: &mut View<'_, '_, 'k, K, A>,
     h: &Hyp<'k, K>,
-) -> Result<bool> {
+) -> RunResult<bool> {
     view.check()?;
 
     let mut outer = view.parent.borrow_mut();
@@ -135,7 +134,7 @@ fn challenge<'k, K: Kernel, A: TreeAutomaton + 'k>(
     h: &Hyp<'k, K>,
     seeds: &[Vec<usize>],
     pool: &[Vec<usize>],
-) -> Result<Option<Vec<usize>>> {
+) -> RunResult<Option<Vec<usize>>> {
     let mut seen = BTreeSet::new();
     let mut sources = Vec::new();
 
@@ -152,7 +151,7 @@ fn challenge<'k, K: Kernel, A: TreeAutomaton + 'k>(
         }
     }
 
-    let mut test = |w: Vec<usize>| -> Result<Option<Vec<usize>>> {
+    let mut test = |w: Vec<usize>| -> RunResult<Option<Vec<usize>>> {
         if w.len() > rt.limits.word {
             return Ok(None);
         }
@@ -218,7 +217,7 @@ fn bootstrap_candidate<'k, K: Kernel, A: TreeAutomaton + 'k>(
     alphabet: usize,
     seeds: &[Vec<usize>],
     report: &mut SeedReport,
-) -> Result<Option<Hyp<'k, K>>> {
+) -> RunResult<Option<Hyp<'k, K>>> {
     let backend = rt.kernel;
     let d = search::context_search::discover(seeds, |w| ask(rt, w).map_err(search::Error::from))?;
     let pre = observation_snapshot(rt);
@@ -337,7 +336,7 @@ fn ledger_disagreements<'k, K: Kernel, A: TreeAutomaton + 'k>(
     rt: &View<'_, '_, 'k, K, A>,
     h: &Hyp<'k, K>,
     limit: usize,
-) -> Result<Vec<(Vec<usize>, bool)>> {
+) -> RunResult<Vec<(Vec<usize>, bool)>> {
     let mut counterexamples = Vec::new();
 
     for (i, (w, &actual)) in rt.raw.iter().enumerate() {
@@ -363,7 +362,7 @@ fn refit_factor<'k, K: Kernel, A: TreeAutomaton + 'k>(
     previous: &Hyp<'k, K>,
     seeds: &[Vec<usize>],
     base_labels: &[(Vec<usize>, bool)],
-) -> Result<Option<Hyp<'k, K>>> {
+) -> RunResult<Option<Hyp<'k, K>>> {
     let backend = rt.kernel;
 
     let positives: Vec<_> = rt.positives.iter().map(|(_, w)| w.clone()).collect();
@@ -501,7 +500,7 @@ fn discovery_anchors<'k, K: Kernel, A: TreeAutomaton + 'k>(
 fn find_anchors<'k, K: Kernel, A: TreeAutomaton + 'k>(
     rt: &mut View<'_, '_, 'k, K, A>,
     alphabet: usize,
-) -> Result<Vec<Vec<usize>>> {
+) -> RunResult<Vec<Vec<usize>>> {
     let limits = rt.limits.clone();
     let mut word = Vec::new();
 
@@ -582,7 +581,7 @@ fn search_structure<'k, K: Kernel, A: TreeAutomaton + 'k>(
     alphabet: usize,
     supplied: &[Vec<usize>],
     report: &mut SeedReport,
-) -> Result<Option<Hyp<'k, K>>> {
+) -> RunResult<Option<Hyp<'k, K>>> {
     let backend = rt.kernel;
     let mut basis = search::substitution_grammar::ContextBasis::default();
 
@@ -782,7 +781,7 @@ pub(crate) fn recover<'k, K: Kernel, A: TreeAutomaton + 'k>(
     global: &crate::session::Shared<'_, 'k, K, A>,
     alphabet: usize,
     seeds: &[Vec<usize>],
-) -> Result<(Option<Hyp<'k, K>>, String)> {
+) -> RunResult<(Option<Hyp<'k, K>>, String)> {
     let r = global.borrow();
     let mut limits = r.limits.clone();
     let free_time = limits.wall.saturating_sub(r.start.elapsed());

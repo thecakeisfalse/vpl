@@ -2,7 +2,7 @@ use super::*;
 use crate::session::population::{Published, Slot};
 use inference::hypothesis::Hyp;
 use kernel::Role;
-use std::cell::Cell;
+use std::{cell::Cell, io::Result as IoResult};
 
 fn runtime(
     oracle: impl FnMut(&[usize]) -> bool + 'static,
@@ -35,7 +35,7 @@ fn runtime(
 }
 
 #[test]
-fn receipts_distinguish_fresh_and_cached_labels_at_the_query_cap() -> Result<()> {
+fn receipts_distinguish_fresh_and_cached_labels_at_the_query_cap() -> RunResult<()> {
     let calls = Rc::new(Cell::new(0));
     let observed_calls = calls.clone();
     let mut runtime = runtime(move |_| {
@@ -83,7 +83,7 @@ fn rejected_query_produces_no_observation_and_never_calls_the_oracle() {
 }
 
 #[test]
-fn a_pre_call_failure_does_not_masquerade_as_a_cached_observation() -> Result<()> {
+fn a_pre_call_failure_does_not_masquerade_as_a_cached_observation() -> RunResult<()> {
     let mut runtime = runtime(|_| false);
 
     assert!(!runtime.observe(&[0])?.finish()?);
@@ -101,7 +101,7 @@ fn a_pre_call_failure_does_not_masquerade_as_a_cached_observation() -> Result<()
 }
 
 #[test]
-fn receipt_counts_all_withdrawals_before_it_is_returned() -> Result<()> {
+fn receipt_counts_all_withdrawals_before_it_is_returned() -> RunResult<()> {
     let mut runtime = runtime(|_| true);
 
     for revision in 1..=2 {
@@ -151,7 +151,7 @@ fn receipt_counts_all_withdrawals_before_it_is_returned() -> Result<()> {
 struct CapturedLogs(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
 
 impl std::io::Write for CapturedLogs {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+    fn write(&mut self, bytes: &[u8]) -> IoResult<usize> {
         self.0
             .lock()
             .expect("test log buffer is not poisoned")
@@ -159,13 +159,13 @@ impl std::io::Write for CapturedLogs {
         Ok(bytes.len())
     }
 
-    fn flush(&mut self) -> std::io::Result<()> {
+    fn flush(&mut self) -> IoResult<()> {
         Ok(())
     }
 }
 
 #[test]
-fn trace_filtering_preserves_paid_observations_and_only_logs_fresh_positives() -> Result<()> {
+fn trace_filtering_preserves_paid_observations_and_only_logs_fresh_positives() -> RunResult<()> {
     use tracing_subscriber::filter::LevelFilter;
 
     for level in [LevelFilter::OFF, LevelFilter::TRACE] {
@@ -183,7 +183,7 @@ fn trace_filtering_preserves_paid_observations_and_only_logs_fresh_positives() -
             true
         });
 
-        tracing::subscriber::with_default(subscriber, || -> Result<()> {
+        tracing::subscriber::with_default(subscriber, || -> RunResult<()> {
             assert!(runtime.observe(&[0])?.finish()?);
             assert!(runtime.observe(&[0])?.finish()?);
             Ok(())

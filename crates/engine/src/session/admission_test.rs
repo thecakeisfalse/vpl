@@ -1,6 +1,7 @@
 use super::*;
 use inference::tree::Arena;
 use kernel::Role;
+use std::result::Result;
 
 mod recovery_tests {
     use super::*;
@@ -55,7 +56,7 @@ mod solver_interface_tests {
         fn solve(
             &mut self,
             _: &crate::RoleProblem<'_>,
-        ) -> std::result::Result<crate::SolveOutcome, crate::SolverError> {
+        ) -> Result<crate::SolveOutcome, crate::SolverError> {
             Ok(self.0.clone())
         }
     }
@@ -120,7 +121,7 @@ mod solver_interface_tests {
             fn solve(
                 &mut self,
                 _: &crate::RoleProblem<'_>,
-            ) -> std::result::Result<crate::SolveOutcome, crate::SolverError> {
+            ) -> Result<crate::SolveOutcome, crate::SolverError> {
                 Err(crate::SolverError("fixture transport failure".into()))
             }
         }

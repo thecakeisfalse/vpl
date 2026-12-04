@@ -1,6 +1,6 @@
 //! Scheduling and authoritative verification of external search proposals.
 
-use crate::run_error::Result;
+use crate::run_error::RunResult;
 use crate::session::{Runtime, Shared, charge};
 use crate::{
     ExplorationCorpus, ExplorationEvent, ExplorationFeedback, ExplorationSession, ExplorationStart,
@@ -13,7 +13,9 @@ use search::{
     CounterexampleSearch, Error as SearchError, ProbeKind, Publication, SearchSession, SearchStart,
     SearchStep, SearchView,
 };
+use std::result::Result;
 use std::{collections::BTreeSet, rc::Rc, time::Instant};
+
 const TERMINAL_RESERVE_DIVISOR: u32 = 20;
 const IDLE_ROUNDS: usize = 7;
 const POSITIVE_SAMPLE_LIMIT: usize = 256;
@@ -79,7 +81,7 @@ impl<A: TreeAutomaton> SearchController<A> {
         rt: &Shared<'_, 'k, K, A>,
         alphabet: usize,
         seeds: &[Vec<usize>],
-    ) -> Result<()> {
+    ) -> RunResult<()> {
         if self.error.is_some() {
             return Ok(());
         }
@@ -401,7 +403,7 @@ impl<'k, A: TreeAutomaton + 'k> ExplorationController<'k, A> {
         self.stats.clone()
     }
 
-    pub(crate) fn availability(&self) -> std::result::Result<bool, SearchError> {
+    pub(crate) fn availability(&self) -> Result<bool, SearchError> {
         if let Some(error) = &self.stats.error {
             return Err(error.clone());
         }
@@ -420,7 +422,7 @@ impl<'k, A: TreeAutomaton + 'k> ExplorationController<'k, A> {
         }
     }
 
-    pub(crate) fn poll<K: Kernel>(&mut self, rt: &Shared<'_, 'k, K, A>) -> Result<()> {
+    pub(crate) fn poll<K: Kernel>(&mut self, rt: &Shared<'_, 'k, K, A>) -> RunResult<()> {
         if !self.is_active() {
             return Ok(());
         }
@@ -441,7 +443,7 @@ impl<'k, A: TreeAutomaton + 'k> ExplorationController<'k, A> {
         result
     }
 
-    fn dispatch<K: Kernel>(&mut self, rt: &Shared<'_, 'k, K, A>) -> Result<()> {
+    fn dispatch<K: Kernel>(&mut self, rt: &Shared<'_, 'k, K, A>) -> RunResult<()> {
         let step = {
             let runtime = rt.borrow();
 

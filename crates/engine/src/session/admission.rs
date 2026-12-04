@@ -1,7 +1,6 @@
 //! Solver admission with a bounded fallback over the same visibility guards.
 
-use crate::run_error::Result;
-use crate::run_error::RunError;
+use crate::run_error::{RunError, RunResult};
 use crate::solver::Metrics;
 use inference::TermDomain;
 use inference::rank_certificates::Database;
@@ -37,7 +36,7 @@ impl Admission {
         excluded: Option<&BTreeSet<Vec<Role>>>,
         solver: &mut dyn RoleSolver,
         metrics: &mut Metrics,
-    ) -> Result<Step> {
+    ) -> RunResult<Step> {
         let with_visits = excluded.is_some();
         let key = (ceiling, with_visits);
 

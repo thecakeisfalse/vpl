@@ -1,8 +1,9 @@
 use crate::{
     DotPrinter, Error, ExportError, ExportLimits, Model, ModelData, ModelOperation as Op,
-    ModelPrinter, Result, Vpa, signature,
+    ModelPrinter, Result as ModelResult, Vpa, signature,
 };
 use kernel::{Alphabet, Role};
+use std::result::Result;
 use std::{collections::BTreeMap, convert::Infallible};
 
 fn hypothesis(roles: Vec<Role>, width: usize, mut seed: u64) -> ModelData {
@@ -50,7 +51,7 @@ fn model_with_tables(
     roles: Vec<Role>,
     width: usize,
     seed: u64,
-) -> Result<Model<'static, kernel::ExactKernel>> {
+) -> ModelResult<Model<'static, kernel::ExactKernel>> {
     Model::new(&kernel::ExactKernel, hypothesis(roles, width, seed))
 }
 
@@ -59,7 +60,7 @@ fn compare_words(
     vpa: &Vpa,
     word: &mut Vec<usize>,
     remaining: usize,
-) -> Result<()> {
+) -> ModelResult<()> {
     assert_eq!(
         vpa.accepts_indices(word)?,
         model.accepts_indices(word)?,
@@ -80,7 +81,7 @@ fn compare_words(
 }
 
 #[test]
-fn concrete_states_match_linear_predictions_on_mixed_alphabets() -> Result<()> {
+fn concrete_states_match_linear_predictions_on_mixed_alphabets() -> ModelResult<()> {
     let partitions = [
         vec![Role::Call, Role::Return, Role::Internal],
         vec![
@@ -109,7 +110,7 @@ fn concrete_states_match_linear_predictions_on_mixed_alphabets() -> Result<()> {
 }
 
 #[test]
-fn pending_calls_and_bottom_returns_preserve_final_state_acceptance() -> Result<()> {
+fn pending_calls_and_bottom_returns_preserve_final_state_acceptance() -> ModelResult<()> {
     let mut hyp = hypothesis(vec![Role::Call, Role::Return, Role::Internal], 1, 0);
 
     for table in hyp.tables.values_mut() {
@@ -127,7 +128,7 @@ fn pending_calls_and_bottom_returns_preserve_final_state_acceptance() -> Result<
 }
 
 #[test]
-fn matched_return_restores_caller_when_child_functional_is_zero() -> Result<()> {
+fn matched_return_restores_caller_when_child_functional_is_zero() -> ModelResult<()> {
     let mut hyp = hypothesis(vec![Role::Call, Role::Return, Role::Internal], 1, 0);
 
     for table in hyp.tables.values_mut() {
@@ -149,7 +150,7 @@ fn matched_return_restores_caller_when_child_functional_is_zero() -> Result<()> 
 }
 
 #[test]
-fn complete_export_obeys_state_and_transition_limits() -> Result<()> {
+fn complete_export_obeys_state_and_transition_limits() -> ModelResult<()> {
     let model = model_with_tables(vec![Role::Call, Role::Return, Role::Internal], 2, 3)?;
     let vpa = Vpa::from_model(&model, ExportLimits::default())?;
     let states = vpa.state_count();
@@ -215,7 +216,7 @@ fn complete_export_obeys_state_and_transition_limits() -> Result<()> {
 }
 
 #[test]
-fn exported_simulator_checks_indices_even_after_a_rejecting_prefix() -> Result<()> {
+fn exported_simulator_checks_indices_even_after_a_rejecting_prefix() -> ModelResult<()> {
     let model = Model::rejecting(&kernel::ExactKernel, 2)?;
     let vpa = Vpa::from_model(&model, ExportLimits::default())?;
 
@@ -227,7 +228,7 @@ fn exported_simulator_checks_indices_even_after_a_rejecting_prefix() -> Result<(
 }
 
 #[test]
-fn custom_printer_receives_original_symbols_and_preserves_its_error_type() -> Result<()> {
+fn custom_printer_receives_original_symbols_and_preserves_its_error_type() -> ModelResult<()> {
     struct Summary;
 
     impl<A: crate::TreeAutomaton> ModelPrinter<char, A> for Summary {
@@ -237,7 +238,7 @@ fn custom_printer_receives_original_symbols_and_preserves_its_error_type() -> Re
             &self,
             model: &crate::VpaHypothesis<A>,
             alphabet: &Alphabet<char>,
-        ) -> std::result::Result<String, Self::Error> {
+        ) -> Result<String, Self::Error> {
             Ok(format!(
                 "{} symbols: {:?}",
                 model.alphabet_size(),
@@ -259,7 +260,7 @@ fn custom_printer_receives_original_symbols_and_preserves_its_error_type() -> Re
 }
 
 #[test]
-fn default_dot_contains_initial_final_and_stack_labels() -> Result<()> {
+fn default_dot_contains_initial_final_and_stack_labels() -> ModelResult<()> {
     let mut hyp = hypothesis(vec![Role::Call, Role::Return, Role::Internal], 1, 0);
 
     for table in hyp.tables.values_mut() {
@@ -299,7 +300,7 @@ fn default_dot_contains_initial_final_and_stack_labels() -> Result<()> {
 }
 
 #[test]
-fn dot_escapes_quoted_and_multiline_symbol_names() -> Result<()> {
+fn dot_escapes_quoted_and_multiline_symbol_names() -> ModelResult<()> {
     let mut hyp = hypothesis(vec![Role::Internal], 1, 0);
 
     for table in hyp.tables.values_mut() {

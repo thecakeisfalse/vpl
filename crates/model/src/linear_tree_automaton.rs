@@ -1,10 +1,12 @@
 //! Packed multilinear tree transitions over the canonical typed VPA signature.
 
 use crate::{
-    Error, ModelOperation, ModelOperation as Op, Result, TreeAutomaton, signature, sort_count,
+    Error, ModelOperation, ModelOperation as Op, Result as ModelResult, TreeAutomaton, signature,
+    sort_count,
 };
 use kernel::{Kernel, MAX_DIMENSION, Role};
 use std::collections::BTreeMap;
+use std::result::Result;
 
 /// Coefficient data proposed for construction; this value has no validity claim.
 /// [`LinearTreeAutomaton::new`] consumes it and checks the full representation before prediction.
@@ -33,7 +35,7 @@ pub struct LinearTreeAutomaton<'k, K: Kernel> {
 impl<'k, K: Kernel> LinearTreeAutomaton<'k, K> {
     /// Check every dimension, table and coefficient before accepting the data.
     /// The alphabet may be empty; total rank is limited to 63.
-    pub fn new(kernel: &'k K, roles: &[Role], data: LinearTreeData) -> Result<Self> {
+    pub fn new(kernel: &'k K, roles: &[Role], data: LinearTreeData) -> ModelResult<Self> {
         let bad = |reason| Error::InvalidModel { reason };
         let alphabet_size = roles.len();
 
@@ -104,7 +106,7 @@ impl<'k, K: Kernel> LinearTreeAutomaton<'k, K> {
     ///
     /// # Errors
     /// Rejects an alphabet whose sort layout overflows `usize`.
-    pub fn constant(kernel: &'k K, alphabet_size: usize, accepted: bool) -> Result<Self> {
+    pub fn constant(kernel: &'k K, alphabet_size: usize, accepted: bool) -> ModelResult<Self> {
         let sorts = sort_count(alphabet_size).ok_or(Error::InvalidModel {
             reason: "sort count overflows usize",
         })?;
@@ -164,7 +166,7 @@ impl<'k, K: Kernel> LinearTreeAutomaton<'k, K> {
 
     /// Evaluate a canonical operation on packed input vectors.
     /// Unused operands are ignored; used operands must fit their declared sorts.
-    pub fn evaluate(&self, operation: ModelOperation, left: u64, right: u64) -> Result<u64> {
+    pub fn evaluate(&self, operation: ModelOperation, left: u64, right: u64) -> ModelResult<u64> {
         if !self.data.tables.contains_key(&operation) {
             return Err(Error::UnknownOperation { operation });
         }
@@ -237,7 +239,7 @@ impl<K: Kernel> TreeAutomaton for LinearTreeAutomaton<'_, K> {
         self.data.tables.keys().copied()
     }
 
-    fn transition(&self, operation: Op, children: &[u64]) -> Result<u64> {
+    fn transition(&self, operation: Op, children: &[u64]) -> ModelResult<u64> {
         if children.len() != operation.arity() {
             return Err(Error::InvalidArity {
                 operation,
@@ -265,6 +267,6 @@ fn mask(dimension: usize) -> u64 {
 pub(crate) fn serialize_tables<S: serde::Serializer>(
     tables: &BTreeMap<ModelOperation, Vec<u64>>,
     serializer: S,
-) -> std::result::Result<S::Ok, S::Error> {
+) -> Result<S::Ok, S::Error> {
     serializer.collect_seq(tables.iter())
 }

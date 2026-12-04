@@ -1,7 +1,6 @@
 //! Validate optional seed proposals and journal their actual membership labels.
 
-use crate::run_error::Result;
-use crate::run_error::{RunError, StopReason};
+use crate::run_error::{RunError, RunResult, StopReason};
 use crate::session::{Shared, charge};
 use kernel::Kernel;
 use model::TreeAutomaton;
@@ -50,8 +49,8 @@ pub(crate) fn seed_bootstrap<'k, K: Kernel, A: TreeAutomaton + 'k>(
     alphabet: usize,
     seeds: &[Vec<usize>],
     report: &mut SeedReport,
-) -> Result<Vec<usize>> {
-    let result: Result<Vec<usize>> = (|| {
+) -> RunResult<Vec<usize>> {
+    let result: RunResult<Vec<usize>> = (|| {
         for (index, word) in seeds.iter().enumerate() {
             report.failure_index = Some(index);
             charge(rt)?;
@@ -117,10 +116,10 @@ pub(crate) fn search_bootstrap<'k, K: Kernel, A: TreeAutomaton + 'k>(
     alphabet: usize,
     provider: Box<dyn crate::Explorer<'k, A> + 'k>,
     report: &mut SeedReport,
-) -> Result<Vec<usize>> {
+) -> RunResult<Vec<usize>> {
     let mut controller =
         crate::session::search_control::ExplorationController::new(provider, alphabet, None, rt);
-    let result: Result<Vec<usize>> = (|| {
+    let result: RunResult<Vec<usize>> = (|| {
         loop {
             let active = controller
                 .availability()

@@ -1,4 +1,4 @@
-use crate::{Error, Model, ModelData, ModelOperation as Op, signature};
+use crate::{Error, Model, ModelData, ModelOperation as Op, Result as ModelResult, signature};
 use kernel::{Alphabet, Role};
 
 fn rejecting_data(alphabet_size: usize) -> ModelData {
@@ -50,7 +50,7 @@ fn constructor_rejects_bad_counts_shapes_and_high_bits() {
     assert!(Model::rejecting(&kernel::ExactKernel, usize::MAX).is_err());
 }
 
-fn universal() -> crate::Result<Model<'static, kernel::ExactKernel>> {
+fn universal() -> ModelResult<Model<'static, kernel::ExactKernel>> {
     let mut data = rejecting_data(1);
 
     data.dimensions[0] = 1;
@@ -65,7 +65,7 @@ fn universal() -> crate::Result<Model<'static, kernel::ExactKernel>> {
 }
 
 #[test]
-fn prediction_validates_alphabet_and_indices() -> crate::Result<()> {
+fn prediction_validates_alphabet_and_indices() -> ModelResult<()> {
     let model = universal()?;
     let alphabet = Alphabet::new(['a'])?;
 
@@ -83,7 +83,7 @@ fn prediction_validates_alphabet_and_indices() -> crate::Result<()> {
 }
 
 #[test]
-fn operation_evaluation_rejects_unknown_operations_and_invalid_operands() -> crate::Result<()> {
+fn operation_evaluation_rejects_unknown_operations_and_invalid_operands() -> ModelResult<()> {
     let model = universal()?;
 
     assert_eq!(model.evaluate(Op::I(0, 0), 1, 0)?, 1);
@@ -103,7 +103,7 @@ fn operation_evaluation_rejects_unknown_operations_and_invalid_operands() -> cra
 }
 
 #[test]
-fn model_operations_serialize_as_data() -> crate::Result<()> {
+fn model_operations_serialize_as_data() -> ModelResult<()> {
     let model = Model::rejecting(&kernel::ExactKernel, 2)?;
     let parsed: serde_json::Value =
         serde_json::from_str(&model.to_json()).expect("model JSON is valid");
@@ -123,7 +123,7 @@ fn model_operations_serialize_as_data() -> crate::Result<()> {
 }
 
 #[test]
-fn empty_alphabet_can_accept_epsilon_without_any_transitions() -> crate::Result<()> {
+fn empty_alphabet_can_accept_epsilon_without_any_transitions() -> ModelResult<()> {
     let data = ModelData {
         roles: vec![],
         dimensions: vec![1, 1],
@@ -142,7 +142,7 @@ fn empty_alphabet_can_accept_epsilon_without_any_transitions() -> crate::Result<
 }
 
 #[test]
-fn large_alphabet_models_preserve_internal_and_nested_high_index_symbols() -> crate::Result<()> {
+fn large_alphabet_models_preserve_internal_and_nested_high_index_symbols() -> ModelResult<()> {
     let mut roles = vec![Role::Internal; 96];
     let mut dimensions = vec![0; 194];
 

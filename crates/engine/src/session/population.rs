@@ -1,7 +1,6 @@
 //! Hypothesis publications, refutations and their cooperative worker lifetimes.
 
-use crate::run_error::Result;
-use crate::run_error::{RunError, StopReason, Termination};
+use crate::run_error::{RunError, RunResult, StopReason, Termination};
 use crate::session::CONDITIONAL_BRANCH;
 use inference::Limit as InferenceLimit;
 use inference::hypothesis::TreeHypothesis;
@@ -103,7 +102,7 @@ impl<A: TreeAutomaton> Portfolio<A> {
     }
 
     /// Caller has completed the full paid-journal audit without yielding.
-    pub(crate) fn publish(&mut self, id: usize, hypothesis: TreeHypothesis<A>) -> Result<usize> {
+    pub(crate) fn publish(&mut self, id: usize, hypothesis: TreeHypothesis<A>) -> RunResult<usize> {
         let slot = &mut self.slots[id];
 
         if slot.disabled {
@@ -203,7 +202,7 @@ impl<A: TreeAutomaton> Portfolio<A> {
     }
 }
 
-type Task<'a> = Pin<Box<dyn Future<Output = Result<RankCertificate>> + 'a>>;
+type Task<'a> = Pin<Box<dyn Future<Output = RunResult<RankCertificate>> + 'a>>;
 
 /// Tasks are keyed by stable portfolio identity, never aligned parallel vectors.
 /// Kept outside Runtime: task futures borrow its shared state, so owning them there
@@ -219,7 +218,7 @@ impl<'a> Workers<'a> {
         portfolio: &mut Portfolio<A>,
         id: usize,
         task: Task<'a>,
-    ) -> Result<()> {
+    ) -> RunResult<()> {
         if portfolio[id].disabled || self.tasks.contains_key(&id) {
             return Err(RunError::Invariant {
                 operation: "worker already running or disabled",
@@ -275,7 +274,7 @@ impl<'a> Workers<'a> {
         &mut self,
         id: usize,
         context: &mut Context<'_>,
-    ) -> Option<Poll<Result<RankCertificate>>> {
+    ) -> Option<Poll<RunResult<RankCertificate>>> {
         let result = self.tasks.get_mut(&id)?.as_mut().poll(context);
 
         if result.is_ready() {

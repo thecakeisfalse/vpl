@@ -1,6 +1,7 @@
 //! Execution contract independent of a tree automaton's state representation.
 
 use crate::ModelOperation;
+use crate::Result as ModelResult;
 
 /// Bottom-up interpretation of the canonical typed constructor signature.
 /// Children are ordered and must belong to the operation's input sorts.
@@ -22,7 +23,7 @@ pub trait TreeAutomaton {
         &self,
         operation: ModelOperation,
         children: &[Self::State],
-    ) -> crate::Result<Self::State>;
+    ) -> ModelResult<Self::State>;
 
     /// Decide acceptance of a root-output state without querying membership.
     fn is_accepting(&self, state: &Self::State) -> bool;

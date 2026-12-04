@@ -1,5 +1,6 @@
 use super::*;
 use crate::ConditionalPolicy;
+use crate::Result as EngineResult;
 use crate::fixtures::tiny_config;
 
 #[test]
@@ -52,7 +53,7 @@ fn invalid_config_never_calls_oracle() {
 }
 
 #[test]
-fn large_alphabets_use_the_existing_worker_budget_without_a_symbol_cap() -> crate::Result<()> {
+fn large_alphabets_use_the_existing_worker_budget_without_a_symbol_cap() -> EngineResult<()> {
     let config = LearningConfig::default();
 
     for alphabet in [65, 96, 1_000_000] {

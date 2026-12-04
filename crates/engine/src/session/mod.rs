@@ -1,6 +1,5 @@
 //! Paid observations, budgets and atomic publication invalidation for one run.
 
-use crate::run_error::Result;
 use inference::Limit as InferenceLimit;
 pub(crate) mod acquisition;
 pub(crate) mod admission;
@@ -15,7 +14,7 @@ pub(crate) mod worker;
 
 use crate::ExplorationStats;
 use crate::config::Limits;
-use crate::run_error::{RunError, StopReason};
+use crate::run_error::{RunError, RunResult, StopReason};
 use crate::session::population::Portfolio;
 use inference::hypothesis::TreeHypothesis;
 use inference::tree::{Arena, Id};
@@ -155,18 +154,18 @@ pub(super) struct Observation {
     pub(super) label: bool,
     pub(super) fresh: bool,
     pub(super) withdrawals: usize,
-    completion: Result<()>,
+    completion: RunResult<()>,
 }
 
 impl Observation {
     /// Propagate a late stop after the caller has recorded the observation.
-    pub(super) fn finish(self) -> Result<bool> {
+    pub(super) fn finish(self) -> RunResult<bool> {
         self.completion.map(|()| self.label)
     }
 }
 
 impl<'o, 'k, K: Kernel, A: TreeAutomaton + 'k> Runtime<'o, 'k, K, A> {
-    pub(super) fn check(&self) -> Result<()> {
+    pub(super) fn check(&self) -> RunResult<()> {
         let elapsed = self.start.elapsed();
         let civil = self.civil.elapsed()?;
 
@@ -184,7 +183,7 @@ impl<'o, 'k, K: Kernel, A: TreeAutomaton + 'k> Runtime<'o, 'k, K, A> {
         }
     }
 
-    pub(super) fn observe(&mut self, w: &[usize]) -> Result<Observation> {
+    pub(super) fn observe(&mut self, w: &[usize]) -> RunResult<Observation> {
         self.check()?;
 
         if let Some(&v) = self.raw.get(w) {
@@ -258,7 +257,7 @@ impl<'o, 'k, K: Kernel, A: TreeAutomaton + 'k> Runtime<'o, 'k, K, A> {
     pub(super) fn publication_audit<B: TreeAutomaton>(
         &mut self,
         h: &TreeHypothesis<B>,
-    ) -> Result<Option<Id>> {
+    ) -> RunResult<Option<Id>> {
         self.check()?;
 
         let mut ce = None;
@@ -309,7 +308,7 @@ impl Future for Yield {
 
 pub(super) async fn tick<'k, K: Kernel, A: TreeAutomaton + 'k>(
     rt: &Shared<'_, 'k, K, A>,
-) -> Result<()> {
+) -> RunResult<()> {
     Yield(false).await;
     rt.borrow().check()
 }
@@ -317,7 +316,7 @@ pub(super) async fn tick<'k, K: Kernel, A: TreeAutomaton + 'k>(
 pub(super) async fn mq<'k, K: Kernel, A: TreeAutomaton + 'k>(
     rt: &Shared<'_, 'k, K, A>,
     t: Id,
-) -> Result<bool> {
+) -> RunResult<bool> {
     tick(rt).await?;
 
     let mut r = rt.borrow_mut();
@@ -335,7 +334,7 @@ pub(super) async fn mq<'k, K: Kernel, A: TreeAutomaton + 'k>(
 
 pub(super) fn charge<'k, K: Kernel, A: TreeAutomaton + 'k>(
     rt: &Shared<'_, 'k, K, A>,
-) -> Result<()> {
+) -> RunResult<()> {
     let mut r = rt.borrow_mut();
 
     r.check()?;

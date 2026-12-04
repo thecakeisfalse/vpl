@@ -1,7 +1,6 @@
 //! Acquisition adapter over the shared paid journal. All storage uses ordinary Vec.
 
-use crate::run_error::Result;
-use crate::run_error::RunError;
+use crate::run_error::{RunError, RunResult};
 use crate::session::Shared;
 use kernel::Kernel;
 use model::TreeAutomaton;
@@ -61,7 +60,7 @@ impl AdaptiveSource {
     pub(crate) fn round<K: Kernel, A: TreeAutomaton>(
         &mut self,
         rt: &Shared<'_, '_, K, A>,
-    ) -> Result<()> {
+    ) -> RunResult<()> {
         let begin = Instant::now();
 
         self.stats.rounds += 1;
@@ -142,7 +141,7 @@ impl AdaptiveSource {
         result
     }
 
-    pub fn json(&self) -> Result<String> {
+    pub fn json(&self) -> RunResult<String> {
         #[derive(serde::Serialize)]
         struct Report<'a> {
             method: &'static str,
