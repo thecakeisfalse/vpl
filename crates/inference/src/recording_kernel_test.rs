@@ -1,6 +1,6 @@
 //! Shared test backend for checking mathematical work at the Kernel interface.
 
-use kernel::{CountSpace, ExactKernel, Kernel, Result, Role};
+use kernel::{ExactKernel, Kernel, Result, Role};
 use std::cell::RefCell;
 
 #[derive(Debug, Default)]
@@ -9,6 +9,8 @@ pub(crate) struct RecordingKernel {
 }
 
 impl Kernel for RecordingKernel {
+    type Counts = <ExactKernel as Kernel>::Counts;
+
     fn balanced(&self, word: &[usize], roles: &[Role]) -> bool {
         ExactKernel.balanced(word, roles)
     }
@@ -34,7 +36,7 @@ impl Kernel for RecordingKernel {
         ExactKernel.invert(matrix)
     }
 
-    fn counts(&self, alphabet_size: usize) -> Result<Box<dyn CountSpace>> {
+    fn counts(&self, alphabet_size: usize) -> Result<Self::Counts> {
         ExactKernel.counts(alphabet_size)
     }
 }

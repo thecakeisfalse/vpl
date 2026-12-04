@@ -1,34 +1,45 @@
 use super::*;
-use crate::Role;
+use crate::{Role, RoleStep};
 
 #[test]
-fn independent_scans_follow_new_count_equations() {
-    let mut counts = ExactKernel.counts(1).unwrap();
+fn independent_scans_follow_new_count_equations() -> Result<()> {
+    let mut counts = ExactKernel.counts(1)?;
     let mut admission = counts.scan();
     let mut full = counts.scan();
 
     assert_eq!(
-        admission.step().unwrap(),
+        counts.step(&mut admission)?,
         RoleStep::Candidate(vec![Role::Internal])
     );
+    assert!(!counts.add(&[])?);
     assert_eq!(
-        admission.step().unwrap(),
+        counts.step(&mut admission)?,
         RoleStep::Candidate(vec![Role::Call])
     );
+    assert_eq!(
+        counts.step(&mut admission)?,
+        RoleStep::Candidate(vec![Role::Return])
+    );
+    assert_eq!(counts.step(&mut admission)?, RoleStep::Exhausted);
+    assert_eq!(
+        counts.step(&mut full)?,
+        RoleStep::Candidate(vec![Role::Internal])
+    );
 
-    assert!(counts.add(&[0]).unwrap());
+    assert!(counts.add(&[0])?);
     assert_eq!(counts.rank(), 1);
 
     assert_eq!(
-        admission.step().unwrap(),
+        counts.step(&mut admission)?,
         RoleStep::Candidate(vec![Role::Internal])
     );
     assert_eq!(
-        full.step().unwrap(),
+        counts.step(&mut full)?,
         RoleStep::Candidate(vec![Role::Internal])
     );
-    assert_eq!(admission.step().unwrap(), RoleStep::Exhausted);
-    assert_eq!(full.step().unwrap(), RoleStep::Exhausted);
+    assert_eq!(counts.step(&mut admission)?, RoleStep::Exhausted);
+    assert_eq!(counts.step(&mut full)?, RoleStep::Exhausted);
+    Ok(())
 }
 
 #[test]

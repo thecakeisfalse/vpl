@@ -104,6 +104,8 @@ struct ScriptedKernel<'a> {
 }
 
 impl kernel::Kernel for ScriptedKernel<'_> {
+    type Counts = <kernel::ExactKernel as kernel::Kernel>::Counts;
+
     fn balanced(&self, word: &[usize], roles: &[Role]) -> bool {
         word.iter().all(|&a| a < roles.len()) && roles.iter().all(|&r| r == Role::Internal)
     }
@@ -188,7 +190,7 @@ impl kernel::Kernel for ScriptedKernel<'_> {
         gf2::Matrix::from_rows(columns, inverse).map_err(kernel::Error::from)
     }
 
-    fn counts(&self, _: usize) -> kernel::Result<Box<dyn kernel::CountSpace>> {
+    fn counts(&self, _: usize) -> kernel::Result<Self::Counts> {
         self.calls.counts.set(self.calls.counts.get() + 1);
         Err(kernel::Error::ArithmeticLimit)
     }

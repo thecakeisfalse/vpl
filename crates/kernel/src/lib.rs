@@ -29,6 +29,7 @@
 
 mod alphabet;
 pub mod count_constraints;
+mod count_space;
 mod error;
 mod kernel;
 mod limits;
@@ -36,9 +37,9 @@ mod rational;
 mod role;
 
 pub use alphabet::{Alphabet, Word};
-pub use count_constraints::RoleStep;
+pub use count_space::{CountSpace, RoleStep};
 pub use error::{Error, Result};
-pub use kernel::{CountSpace, ExactKernel, Kernel, RoleScan};
+pub use kernel::{ExactKernel, Kernel};
 pub use limits::{MAX_ALPHABET_SIZE, MAX_DIMENSION};
 pub use rational::gcd;
 pub use role::Role;

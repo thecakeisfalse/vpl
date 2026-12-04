@@ -3,7 +3,7 @@
 use crate::ConditionalPolicy;
 use crate::run_error::{RunError, StopReason, Termination};
 use inference::Limit as InferenceLimit;
-use kernel::{Kernel, MAX_DIMENSION, Role};
+use kernel::{CountSpace, Kernel, MAX_DIMENSION, Role, RoleStep};
 
 use crate::config::Limits;
 
@@ -23,7 +23,6 @@ use crate::session::worker::recovery_worker;
 use crate::session::{CONDITIONAL_BRANCH, GENERAL_BRANCH, Runtime, Shared, charge};
 
 use crate::solver::Metrics;
-use ::kernel::{CountSpace, RoleScan, RoleStep};
 use inference::RoleSolver;
 use inference::hypothesis::TreeHypothesis;
 use inference::rank_certificates::{Database, Transfer, TransferredBasis};
@@ -74,33 +73,33 @@ fn wm_certificate(arena: &Arena, c: &RankCertificate) -> bool {
     c.roots.iter().all(|&root| arena.is_well_matched(root))
 }
 
-struct Branch {
+struct Branch<C: CountSpace> {
     d: usize,
     cap: usize,
     live: usize,
     visited: BTreeSet<Vec<Role>>,
     exhausted: bool,
-    admission: Option<Box<dyn RoleScan>>,
-    full: Option<Box<dyn RoleScan>>,
+    admission: Option<C::Scan>,
+    full: Option<C::Scan>,
     stopped: Option<Termination>,
 }
 
-impl Branch {
-    fn new(cap: usize, live: usize, k: Option<&dyn CountSpace>) -> Self {
+impl<C: CountSpace> Branch<C> {
+    fn new(cap: usize, live: usize, space: Option<&C>) -> Self {
         Self {
             d: 1,
             cap,
             live,
             visited: BTreeSet::new(),
             exhausted: false,
-            admission: k.map(CountSpace::scan),
+            admission: space.map(CountSpace::scan),
             full: None,
             stopped: None,
         }
     }
 
-    fn reset_scans(&mut self, k: Option<&dyn CountSpace>) {
-        self.admission = k.map(CountSpace::scan);
+    fn reset_scans(&mut self, space: Option<&C>) {
+        self.admission = space.map(CountSpace::scan);
         self.full = None;
         self.exhausted = false;
     }
@@ -167,7 +166,7 @@ fn initialize_basis<'k, K: Kernel, A: TreeAutomaton + 'k>(
 fn retained_slot<'k, K: Kernel, A: TreeAutomaton + 'k>(
     rt: &Runtime<'_, 'k, K, A>,
     branch: usize,
-    b: &Branch,
+    b: &Branch<K::Counts>,
     bank: &mut inference::rank_certificates::Database<'k, K>,
 ) -> Option<usize> {
     rt.slots
@@ -188,12 +187,12 @@ pub struct SeededOutcome<A: TreeAutomaton> {
     pub seeds: SeedReport,
 }
 
-impl Branch {
+impl<C: CountSpace> Branch<C> {
     fn stop_counts<'k, K: Kernel, A: TreeAutomaton + 'k>(
         &mut self,
         rt: &Shared<'_, 'k, K, A>,
         workers: &mut Workers<'_>,
-        space: &mut Option<Box<dyn CountSpace>>,
+        space: &mut Option<C>,
         failure: RunError,
     ) -> Result<(), RunError> {
         if !matches!(
@@ -215,7 +214,7 @@ impl Branch {
         Ok(())
     }
 
-    fn advance_recovery(&mut self, cap: usize, kernel: Option<&dyn CountSpace>) -> bool {
+    fn advance_recovery(&mut self, cap: usize, space: Option<&C>) -> bool {
         let Some(next) = next_ceiling(self.d, cap) else {
             self.stopped = Some(StopReason::CeilingLimit.into());
             return false;
@@ -223,7 +222,7 @@ impl Branch {
 
         self.d = next;
         self.visited.clear();
-        self.reset_scans(kernel);
+        self.reset_scans(space);
         true
     }
 }
@@ -353,7 +352,7 @@ fn run_recovery<
         .adaptive_acq
         .then(|| AdaptiveSource::new(alphabet, &rt));
 
-    let mut branches = vec![];
+    let mut branches: Vec<Branch<K::Counts>> = vec![];
 
     if alphabet == 0 && positive.is_some() {
         if rt.borrow().limits.rank < 2 {
@@ -440,7 +439,7 @@ fn run_recovery<
     if let Some(seed) = positive {
         let mut tasks = Workers::default();
 
-        let mut kernel = if dual {
+        let mut counts = if dual {
             match backend.counts(alphabet) {
                 Ok(space) => Some(space),
                 Err(error) => {
@@ -461,10 +460,10 @@ fn run_recovery<
                 branches.push(Branch::new(
                     l.workers - l.workers / 2,
                     l.live_workers - l.live_workers / 2,
-                    kernel.as_deref(),
+                    counts.as_ref(),
                 ));
 
-                if kernel.is_none() {
+                if counts.is_none() {
                     branches[CONDITIONAL_BRANCH].stopped =
                         Some(StopReason::KernelUnavailable.into());
                 }
@@ -577,7 +576,7 @@ fn run_recovery<
 
                     processed += 1;
 
-                    let Some(space) = kernel.as_mut() else {
+                    let Some(space) = counts.as_mut() else {
                         fatal = true;
                         stop = Some(
                             RunError::Invariant {
@@ -594,14 +593,14 @@ fn run_recovery<
                             r.stats.kernel_rows += 1;
                             r.stats.kernel_events.push((q, space.rank()));
                             if changed {
-                                branches[CONDITIONAL_BRANCH].reset_scans(kernel.as_deref());
+                                branches[CONDITIONAL_BRANCH].reset_scans(counts.as_ref());
                             }
                         }
                         Err(e) => {
                             if let Err(error) = branches[CONDITIONAL_BRANCH].stop_counts(
                                 &rt,
                                 &mut tasks,
-                                &mut kernel,
+                                &mut counts,
                                 e,
                             ) {
                                 fatal = true;
@@ -624,7 +623,7 @@ fn run_recovery<
                 let b = if branches[CONDITIONAL_BRANCH].stopped.is_some() && no_future {
                     0
                 } else {
-                    let nu = alphabet - kernel.as_deref().map(CountSpace::rank).unwrap_or(0);
+                    let nu = alphabet - counts.as_ref().map(CountSpace::rank).unwrap_or(0);
                     conditional_reserve(nu, all)
                 };
 
@@ -705,7 +704,18 @@ fn run_recovery<
                         break 'run;
                     };
 
-                    match scan.step().map_err(count_error) {
+                    let Some(space) = counts.as_ref() else {
+                        fatal = true;
+                        stop = Some(
+                            RunError::Invariant {
+                                operation: "missing count space",
+                            }
+                            .into(),
+                        );
+                        break 'run;
+                    };
+
+                    match space.step(scan).map_err(count_error) {
                         Ok(RoleStep::Exhausted) => {
                             state.exhausted = true;
                             None
@@ -713,7 +723,7 @@ fn run_recovery<
                         Ok(RoleStep::Candidate(t)) => Some(t),
                         Ok(RoleStep::Pending) => None,
                         Err(e) => {
-                            if let Err(error) = state.stop_counts(&rt, &mut tasks, &mut kernel, e) {
+                            if let Err(error) = state.stop_counts(&rt, &mut tasks, &mut counts, e) {
                                 fatal = true;
                                 stop = Some(error.into());
                                 break 'run;
@@ -983,7 +993,7 @@ fn run_recovery<
                         }
                     }
                 } else {
-                    let Some(space) = kernel.as_deref() else {
+                    let Some(space) = counts.as_ref() else {
                         fatal = true;
                         stop = Some(
                             RunError::Invariant {
@@ -997,7 +1007,7 @@ fn run_recovery<
 
                     rt.borrow_mut().stats.kernel_examined += 1;
 
-                    match scan.step().map_err(count_error) {
+                    match space.step(scan).map_err(count_error) {
                         Ok(RoleStep::Exhausted) => Some(false),
                         Ok(RoleStep::Candidate(t)) => {
                             if eligible_roles(&rt.borrow(), &mut bank, &t, branch, state.d) {
@@ -1008,7 +1018,7 @@ fn run_recovery<
                         }
                         Ok(RoleStep::Pending) => None,
                         Err(e) => {
-                            if let Err(error) = state.stop_counts(&rt, &mut tasks, &mut kernel, e) {
+                            if let Err(error) = state.stop_counts(&rt, &mut tasks, &mut counts, e) {
                                 fatal = true;
                                 stop = Some(error.into());
                                 break 'run;
@@ -1025,7 +1035,7 @@ fn run_recovery<
                         if !state.advance_recovery(
                             rt.borrow().limits.rank,
                             if branch == CONDITIONAL_BRANCH {
-                                kernel.as_deref()
+                                counts.as_ref()
                             } else {
                                 None
                             },

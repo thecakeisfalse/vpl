@@ -2,6 +2,7 @@ use super::*;
 use crate::session::Shared;
 use inference::hypothesis::Hyp;
 use kernel::Role;
+use kernel::count_constraints::CountConstraints;
 use std::time::Duration;
 
 mod rank_recovery_tests {
@@ -9,7 +10,7 @@ mod rank_recovery_tests {
 
     #[test]
     fn progression_preserves_retained_basis_and_only_resets_phase_scans() {
-        let mut branch = Branch::new(9, 3, None);
+        let mut branch = Branch::<CountConstraints>::new(9, 3, None);
 
         branch.d = 32;
         branch.visited.insert(vec![Role::Internal]);
@@ -31,7 +32,7 @@ mod rank_recovery_tests {
         let rt = periodic_runtime(2, 0);
         let mut workers = Workers::default();
         let mut space = Some(::kernel::ExactKernel.counts(1).unwrap());
-        let mut branch = Branch::new(9, 3, space.as_deref());
+        let mut branch = Branch::new(9, 3, space.as_ref());
 
         {
             let mut runtime = rt.borrow_mut();
@@ -88,7 +89,7 @@ mod rank_recovery_tests {
             let rt = periodic_runtime(2, 0);
             let mut workers = Workers::default();
             let mut space = Some(::kernel::ExactKernel.counts(1).unwrap());
-            let mut branch = Branch::new(9, 3, space.as_deref());
+            let mut branch = Branch::new(9, 3, space.as_ref());
             let expected = failure.to_string();
 
             workers

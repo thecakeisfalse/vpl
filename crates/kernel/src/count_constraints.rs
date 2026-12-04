@@ -4,18 +4,7 @@
 //! most one free-coordinate assignment and preserves checked rational arithmetic.
 
 use crate::rational::Rational;
-use crate::{Error, MAX_ALPHABET_SIZE, Result, Role};
-
-/// One bounded role-enumeration transition.
-#[derive(Debug, PartialEq, Eq)]
-pub enum RoleStep {
-    /// A role per alphabet symbol: internal, call or return.
-    Candidate(Vec<Role>),
-    /// One assignment was examined without producing a candidate.
-    Pending,
-    /// This scan has enumerated its current count space.
-    Exhausted,
-}
+use crate::{CountSpace, Error, MAX_ALPHABET_SIZE, Result, Role, RoleStep};
 
 /// Check balanced prefixes and final height for indexed visibility roles.
 /// Unknown symbol indices return false.
@@ -128,6 +117,26 @@ impl CountConstraints {
         updated_rows.sort_by_key(|(pivot, _)| *pivot);
         self.rows = updated_rows;
         Ok(true)
+    }
+}
+
+impl CountSpace for CountConstraints {
+    type Scan = Cursor;
+
+    fn rank(&self) -> usize {
+        CountConstraints::rank(self)
+    }
+
+    fn add(&mut self, word: &[usize]) -> Result<bool> {
+        CountConstraints::add(self, word)
+    }
+
+    fn scan(&self) -> Self::Scan {
+        Cursor::new(self)
+    }
+
+    fn step(&self, scan: &mut Self::Scan) -> Result<RoleStep> {
+        scan.step(self)
     }
 }
 
