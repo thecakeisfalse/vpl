@@ -59,38 +59,52 @@ impl<'a> Eta<'a> {
         }
 
         let mut module = 0;
-        let mut state = apply(Op::E(module), &[]).map_err(EncodingError::Transition)?;
+        let mut state = apply(Op::Empty { module }, &[]).map_err(EncodingError::Transition)?;
         let mut stack = Vec::new();
 
         for &symbol in word {
             match self.roles[symbol] {
                 Role::Internal => {
-                    state = apply(Op::I(module, symbol), &[state])
+                    state = apply(Op::Internal { module, symbol }, &[state])
                         .map_err(EncodingError::Transition)?;
                 }
                 Role::Call => {
                     stack.push((module, state, symbol));
                     module = symbol + 1;
-                    state = apply(Op::E(module), &[]).map_err(EncodingError::Transition)?;
+                    state = apply(Op::Empty { module }, &[]).map_err(EncodingError::Transition)?;
                 }
                 Role::Return => {
                     if let Some((parent, prefix, call)) = stack.pop() {
-                        state = apply(Op::P(parent, call, symbol), &[prefix, state])
-                            .map_err(EncodingError::Transition)?;
+                        state = apply(
+                            Op::MatchedCall {
+                                module: parent,
+                                call,
+                                return_symbol: symbol,
+                            },
+                            &[prefix, state],
+                        )
+                        .map_err(EncodingError::Transition)?;
                         module = parent;
                     } else {
-                        state =
-                            apply(Op::D(symbol), &[state]).map_err(EncodingError::Transition)?;
+                        state = apply(Op::BottomReturn { symbol }, &[state])
+                            .map_err(EncodingError::Transition)?;
                     }
                 }
             }
         }
 
-        let mut output = apply(Op::U(module), &[state]).map_err(EncodingError::Transition)?;
+        let mut output =
+            apply(Op::Finish { module }, &[state]).map_err(EncodingError::Transition)?;
 
         for (parent, prefix, call) in stack.into_iter().rev() {
-            output =
-                apply(Op::K(parent, call), &[prefix, output]).map_err(EncodingError::Transition)?;
+            output = apply(
+                Op::PendingCall {
+                    module: parent,
+                    call,
+                },
+                &[prefix, output],
+            )
+            .map_err(EncodingError::Transition)?;
         }
 
         Ok(output)

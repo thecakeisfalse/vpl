@@ -54,7 +54,11 @@ fn publish(
             tables: signature(&roles)
                 .into_iter()
                 .map(|op| {
-                    let value = if op == inference::tree::Op::I(0, 1) {
+                    let value = if op
+                        == (inference::tree::Op::Internal {
+                            module: 0,
+                            symbol: 1,
+                        }) {
                         u64::from(accepts_one)
                     } else {
                         1

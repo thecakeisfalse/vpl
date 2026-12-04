@@ -779,14 +779,17 @@ impl Local {
 
         for op in ops {
             let row = match op {
-                Op::E(s) => vec![if s == 0 {
+                Op::Empty { module: s } => vec![if s == 0 {
                     vector(0, 0)
                 } else {
                     self.entries[s - 1]
                         .map(|state| vector(s, state))
                         .unwrap_or(0)
                 }],
-                Op::I(s, a) => basis[s]
+                Op::Internal {
+                    module: s,
+                    symbol: a,
+                } => basis[s]
                     .iter()
                     .map(|&last| {
                         self.delta[last][a]
@@ -794,7 +797,11 @@ impl Local {
                             .unwrap_or(0)
                     })
                     .collect(),
-                Op::P(s, c, r) => {
+                Op::MatchedCall {
+                    module: s,
+                    call: c,
+                    return_symbol: r,
+                } => {
                     let mut row = Vec::with_capacity(basis[s].len() * basis[c + 1].len());
 
                     for &parent in &basis[s] {
@@ -813,13 +820,13 @@ impl Local {
 
                     row
                 }
-                Op::D(_) => vec![0; basis[0].len()],
-                Op::U(0) => basis[0]
+                Op::BottomReturn { .. } => vec![0; basis[0].len()],
+                Op::Finish { module: 0 } => basis[0]
                     .iter()
                     .map(|&state| u64::from(self.ends[state]))
                     .collect(),
-                Op::U(s) => vec![0; basis[s].len()],
-                Op::K(_, _) => Vec::new(),
+                Op::Finish { module: s } => vec![0; basis[s].len()],
+                Op::PendingCall { .. } => Vec::new(),
                 Op::Hole => return Err(Failure::UnexpectedHoleInCanonicalSignature.into()),
             };
 

@@ -366,7 +366,7 @@ fn run_recovery<
 
                     match x {
                         Ok(x) => {
-                            let context = rt.borrow_mut().arena.add(Op::U(0), &[1]);
+                            let context = rt.borrow_mut().arena.add(Op::Finish { module: 0 }, &[1]);
 
                             match context {
                                 Ok(e) => {

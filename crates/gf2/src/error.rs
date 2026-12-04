@@ -1,4 +1,7 @@
-use std::fmt;
+use std::{
+    error::Error as StdError,
+    fmt::{Display, Formatter, Result as FmtResult},
+};
 
 /// A checked representation, shape or mathematical failure.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -39,8 +42,8 @@ pub enum Error {
     SingularMatrix,
 }
 
-impl fmt::Display for Error {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Display for Error {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> FmtResult {
         match self {
             Self::DimensionLimit { actual } => write!(formatter, "dimension {actual} exceeds 64"),
             Self::DimensionMismatch { expected, actual } => {
@@ -60,7 +63,7 @@ impl fmt::Display for Error {
     }
 }
 
-impl std::error::Error for Error {}
+impl StdError for Error {}
 
 /// The result of a checked GF(2) operation.
 pub type Result<T> = std::result::Result<T, Error>;

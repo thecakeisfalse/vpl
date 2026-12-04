@@ -1,5 +1,5 @@
 use super::*;
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, error::Error as StdError};
 
 fn reference_left_mul(vector: u64, rows: &[u64], columns: usize) -> u64 {
     let mut output = 0;
@@ -19,12 +19,13 @@ fn reference_left_mul(vector: u64, rows: &[u64], columns: usize) -> u64 {
 }
 
 #[test]
-fn exhaustive_small_matrices_agree_with_independent_images() -> Result<()> {
+fn exhaustive_small_matrices_agree_with_independent_images() -> Gf2Result<()> {
     for dimension in 0..=3 {
         for code in 0..1u64 << (dimension * dimension) {
             let rows = (0..dimension)
                 .map(|row| (code >> (row * dimension)) & mask(dimension))
                 .collect::<Vec<_>>();
+
             let matrix = Matrix::from_packed_rows(dimension, rows.iter().copied())?;
             let mut images = BTreeSet::new();
 
@@ -70,13 +71,14 @@ fn exhaustive_small_matrices_agree_with_independent_images() -> Result<()> {
 }
 
 #[test]
-fn rectangular_orientations_views_and_empty_shapes_are_preserved() -> Result<()> {
+fn rectangular_orientations_views_and_empty_shapes_are_preserved() -> Gf2Result<()> {
     for rows in 0..=3 {
         for columns in 0..=3 {
             for code in 0..1u64 << (rows * columns) {
                 let packed = (0..rows)
                     .map(|row| (code >> (row * columns)) & mask(columns))
                     .collect::<Vec<_>>();
+
                 let matrix = Matrix::from_packed_rows(columns, packed.iter().copied())?;
                 let view = MatrixView::from_packed_slice(columns, &packed)?;
                 let transposed = matrix.transpose();
@@ -113,7 +115,7 @@ fn rectangular_orientations_views_and_empty_shapes_are_preserved() -> Result<()>
 }
 
 #[test]
-fn full_word_dimension_has_no_shift_by_capacity() -> Result<()> {
+fn full_word_dimension_has_no_shift_by_capacity() -> Gf2Result<()> {
     let dimension = Vector::CAPACITY;
     let identity = Matrix::identity(dimension)?;
     let reverse = Matrix::from_packed_rows(
@@ -133,7 +135,7 @@ fn full_word_dimension_has_no_shift_by_capacity() -> Result<()> {
 }
 
 #[test]
-fn invalid_shapes_and_operands_return_typed_errors() -> Result<()> {
+fn invalid_shapes_and_operands_return_typed_errors() -> Gf2Result<()> {
     assert_eq!(
         Matrix::zeros(65, 1),
         Err(Error::DimensionLimit { actual: 65 })
@@ -166,7 +168,7 @@ fn invalid_shapes_and_operands_return_typed_errors() -> Result<()> {
 }
 
 #[test]
-fn rectangular_products_match_independent_cell_arithmetic() -> Result<()> {
+fn rectangular_products_match_independent_cell_arithmetic() -> Gf2Result<()> {
     let left = Matrix::from_packed_rows(3, [0b101, 0b110])?;
     let right = Matrix::from_packed_rows(4, [0b1010, 0b0111, 0b1100])?;
     let product = left.mul_matrix(right.as_view())?;
@@ -197,7 +199,7 @@ fn rectangular_products_match_independent_cell_arithmetic() -> Result<()> {
 }
 
 #[test]
-fn borrowed_storage_and_explicit_owned_copies_preserve_the_same_operations() -> Result<()> {
+fn borrowed_storage_and_explicit_owned_copies_preserve_the_same_operations() -> Gf2Result<()> {
     let matrix = Matrix::from_packed_rows(3, [0b011, 0b110, 0b100])?;
     let view: Matrix<&[u64]> = matrix.as_view();
     let mut owned = view.to_owned();
@@ -227,7 +229,7 @@ fn errors_and_values_have_the_expected_standard_traits() {
     send_sync::<Vector>();
     send_sync::<Error>();
 
-    let error: &dyn std::error::Error = &Error::SingularMatrix;
+    let error: &dyn StdError = &Error::SingularMatrix;
 
     assert_eq!(error.to_string(), "singular GF(2) matrix");
     assert!(error.source().is_none());

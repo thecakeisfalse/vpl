@@ -1,6 +1,6 @@
 use crate::vector::{check_dimension, check_length, mask};
-use crate::{Error, Result, Vector};
-use std::fmt;
+use crate::{Error, Result as Gf2Result, Vector};
+use std::fmt::{Display, Formatter, Result as FmtResult};
 
 /// A checked row-packed binary matrix with dimensions up to 64 by 64.
 /// The default storage owns its coefficients; [`MatrixView`] borrows a slice.
@@ -28,7 +28,10 @@ impl Matrix {
     ///
     /// # Errors
     /// Rejects unsupported dimensions or coefficients outside the declared columns.
-    pub fn from_packed_rows(columns: usize, rows: impl IntoIterator<Item = u64>) -> Result<Self> {
+    pub fn from_packed_rows(
+        columns: usize,
+        rows: impl IntoIterator<Item = u64>,
+    ) -> Gf2Result<Self> {
         check_dimension(columns)?;
 
         let mut packed = Vec::new();
@@ -50,7 +53,7 @@ impl Matrix {
     ///
     /// # Errors
     /// Rejects unsupported dimensions or a row with a different vector length.
-    pub fn from_rows(columns: usize, rows: impl IntoIterator<Item = Vector>) -> Result<Self> {
+    pub fn from_rows(columns: usize, rows: impl IntoIterator<Item = Vector>) -> Gf2Result<Self> {
         let mut matrix = Self::zeros(0, columns)?;
 
         for row in rows {
@@ -66,7 +69,7 @@ impl Matrix {
     ///
     /// # Errors
     /// Rejects an axis larger than capacity.
-    pub fn zeros(rows: usize, columns: usize) -> Result<Self> {
+    pub fn zeros(rows: usize, columns: usize) -> Gf2Result<Self> {
         check_dimension(rows)?;
         check_dimension(columns)?;
         Ok(Self {
@@ -79,7 +82,7 @@ impl Matrix {
     ///
     /// # Errors
     /// Rejects a dimension larger than capacity.
-    pub fn identity(dimension: usize) -> Result<Self> {
+    pub fn identity(dimension: usize) -> Gf2Result<Self> {
         let mut identity = Self::zeros(dimension, dimension)?;
 
         for coordinate in 0..dimension {
@@ -93,12 +96,13 @@ impl Matrix {
     ///
     /// # Errors
     /// Rejects an out-of-range coordinate without modifying the matrix.
-    pub fn set(&mut self, row: usize, column: usize, value: bool) -> Result<()> {
+    pub fn set(&mut self, row: usize, column: usize, value: bool) -> Gf2Result<()> {
         let length = self.rows.len();
         let bits = self
             .rows
             .get_mut(row)
             .ok_or(Error::IndexOutOfBounds { index: row, length })?;
+
         let mut vector = Vector {
             length: self.columns,
             bits: *bits,
@@ -141,7 +145,7 @@ impl<'a> Matrix<&'a [u64]> {
     ///
     /// # Errors
     /// Rejects unsupported dimensions or nonzero padding in any row.
-    pub fn from_packed_slice(columns: usize, rows: &'a [u64]) -> Result<Self> {
+    pub fn from_packed_slice(columns: usize, rows: &'a [u64]) -> Gf2Result<Self> {
         check_dimension(rows.len())?;
         check_dimension(columns)?;
 
@@ -206,7 +210,7 @@ impl<S: AsRef<[u64]>> Matrix<S> {
     ///
     /// # Errors
     /// Rejects a vector whose length differs from the number of rows.
-    pub fn left_mul(&self, vector: Vector) -> Result<Vector> {
+    pub fn left_mul(&self, vector: Vector) -> Gf2Result<Vector> {
         check_length(self.rows.as_ref().len(), vector.len())?;
 
         let mut output = Vector::zeros(self.columns)?;
@@ -224,7 +228,7 @@ impl<S: AsRef<[u64]>> Matrix<S> {
     ///
     /// # Errors
     /// Rejects a vector whose length differs from the number of columns.
-    pub fn mul_vector(&self, vector: Vector) -> Result<Vector> {
+    pub fn mul_vector(&self, vector: Vector) -> Gf2Result<Vector> {
         check_length(self.columns, vector.len())?;
 
         let mut output = Vector::zeros(self.rows.as_ref().len())?;
@@ -240,13 +244,14 @@ impl<S: AsRef<[u64]>> Matrix<S> {
     ///
     /// # Errors
     /// Rejects incompatible inner dimensions.
-    pub fn mul_matrix(&self, other: MatrixView<'_>) -> Result<Matrix> {
+    pub fn mul_matrix(&self, other: MatrixView<'_>) -> Gf2Result<Matrix> {
         check_length(self.columns, other.rows.len())?;
 
         let rows = self
             .rows()
             .map(|row| other.left_mul(row).map(Vector::bits))
-            .collect::<Result<Vec<_>>>()?;
+            .collect::<Gf2Result<Vec<_>>>()?;
+
         Ok(Matrix {
             columns: other.columns,
             rows,
@@ -273,7 +278,7 @@ impl<S: AsRef<[u64]>> Matrix<S> {
     ///
     /// # Errors
     /// Rejects rectangular or singular matrices.
-    pub fn inverse(&self) -> Result<Matrix> {
+    pub fn inverse(&self) -> Gf2Result<Matrix> {
         if self.rows.as_ref().len() != self.columns {
             return Err(Error::NonSquare {
                 rows: self.rows.as_ref().len(),
@@ -329,8 +334,8 @@ fn eliminate(matrix: &mut Matrix, mut companion: Option<&mut Matrix>) -> Vec<usi
     pivots
 }
 
-impl<S: AsRef<[u64]>> fmt::Display for Matrix<S> {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl<S: AsRef<[u64]>> Display for Matrix<S> {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> FmtResult {
         for (index, row) in self.rows().enumerate() {
             if index > 0 {
                 writeln!(formatter)?;

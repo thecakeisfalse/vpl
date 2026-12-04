@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn lengths_padding_coordinates_and_display_are_explicit() -> Result<()> {
+fn lengths_padding_coordinates_and_display_are_explicit() -> Gf2Result<()> {
     for length in 0..=Vector::CAPACITY {
         let mut vector = Vector::zeros(length)?;
 
@@ -36,7 +36,7 @@ fn lengths_padding_coordinates_and_display_are_explicit() -> Result<()> {
 }
 
 #[test]
-fn mismatches_and_invalid_updates_are_errors_without_mutation() -> Result<()> {
+fn mismatches_and_invalid_updates_are_errors_without_mutation() -> Gf2Result<()> {
     let mut vector = Vector::basis(3, 2)?;
     let before = vector;
 
@@ -58,7 +58,7 @@ fn mismatches_and_invalid_updates_are_errors_without_mutation() -> Result<()> {
 }
 
 #[test]
-fn scalar_products_match_independent_coefficient_arithmetic() -> Result<()> {
+fn scalar_products_match_independent_coefficient_arithmetic() -> Gf2Result<()> {
     for length in 0..=6 {
         for left in 0..1u64 << length {
             for right in 0..1u64 << length {

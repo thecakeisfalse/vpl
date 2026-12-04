@@ -17,15 +17,35 @@ impl TreeAutomaton for Tabular {
     type State = Parity;
 
     fn operations(&self) -> impl Iterator<Item = Op> {
-        [Op::E(0), Op::I(0, 0), Op::U(0)].into_iter()
+        [
+            Op::Empty { module: 0 },
+            Op::Internal {
+                module: 0,
+                symbol: 0,
+            },
+            Op::Finish { module: 0 },
+        ]
+        .into_iter()
     }
 
     fn transition(&self, op: Op, children: &[Parity]) -> Result<Parity, Error> {
         match (op, children) {
-            (Op::E(0), []) => Ok(Parity::Even),
-            (Op::I(0, 0), [Parity::Even]) => Ok(Parity::Odd),
-            (Op::I(0, 0), [Parity::Odd]) => Ok(Parity::Even),
-            (Op::U(0), [state]) => Ok(*state),
+            (Op::Empty { module: 0 }, []) => Ok(Parity::Even),
+            (
+                Op::Internal {
+                    module: 0,
+                    symbol: 0,
+                },
+                [Parity::Even],
+            ) => Ok(Parity::Odd),
+            (
+                Op::Internal {
+                    module: 0,
+                    symbol: 0,
+                },
+                [Parity::Odd],
+            ) => Ok(Parity::Even),
+            (Op::Finish { module: 0 }, [state]) => Ok(*state),
             _ => Err(Error::UnknownOperation { operation: op }),
         }
     }
@@ -36,13 +56,19 @@ impl TreeAutomaton for Tabular {
 }
 
 fn accepts_length<A: TreeAutomaton>(automaton: &A, length: usize) -> ModelResult<bool> {
-    let mut state = automaton.transition(Op::E(0), &[])?;
+    let mut state = automaton.transition(Op::Empty { module: 0 }, &[])?;
 
     for _ in 0..length {
-        state = automaton.transition(Op::I(0, 0), &[state])?;
+        state = automaton.transition(
+            Op::Internal {
+                module: 0,
+                symbol: 0,
+            },
+            &[state],
+        )?;
     }
 
-    let output = automaton.transition(Op::U(0), &[state])?;
+    let output = automaton.transition(Op::Finish { module: 0 }, &[state])?;
 
     Ok(automaton.is_accepting(&output))
 }
@@ -55,9 +81,15 @@ fn one_tree_evaluator_supports_linear_and_tabular_states() {
         LinearTreeData {
             dimensions: vec![2, 1, 0, 0],
             tables: BTreeMap::from([
-                (Op::E(0), vec![1]),
-                (Op::I(0, 0), vec![2, 1]),
-                (Op::U(0), vec![1, 0]),
+                (Op::Empty { module: 0 }, vec![1]),
+                (
+                    Op::Internal {
+                        module: 0,
+                        symbol: 0,
+                    },
+                    vec![2, 1],
+                ),
+                (Op::Finish { module: 0 }, vec![1, 0]),
             ]),
             final_vector: 1,
         },
@@ -81,15 +113,21 @@ fn one_tree_evaluator_supports_linear_and_tabular_states() {
     assert!(crate::VpaHypothesis::from_automaton(vec![Role::Call], Tabular).is_err());
 
     assert!(matches!(
-        linear.transition(Op::E(0), &[0]),
+        linear.transition(Op::Empty { module: 0 }, &[0]),
         Err(Error::InvalidArity { .. })
     ));
     assert!(matches!(
-        linear.transition(Op::I(0, 0), &[4]),
+        linear.transition(
+            Op::Internal {
+                module: 0,
+                symbol: 0
+            },
+            &[4]
+        ),
         Err(Error::InvalidOperand { .. })
     ));
     assert!(matches!(
-        linear.transition(Op::D(0), &[0]),
+        linear.transition(Op::BottomReturn { symbol: 0 }, &[0]),
         Err(Error::UnknownOperation { .. })
     ));
 }

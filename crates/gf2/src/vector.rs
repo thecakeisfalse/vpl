@@ -1,5 +1,5 @@
-use crate::{Error, Result};
-use std::fmt;
+use crate::{Error, Result as Gf2Result};
+use std::fmt::{Display, Formatter, Result as FmtResult};
 
 /// A binary vector with explicit length, packed into one machine-independent u64.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
@@ -16,7 +16,7 @@ impl Vector {
     ///
     /// # Errors
     /// Rejects dimensions above capacity and nonzero bits beyond the declared length.
-    pub fn from_bits(length: usize, bits: u64) -> Result<Self> {
+    pub fn from_bits(length: usize, bits: u64) -> Gf2Result<Self> {
         check_dimension(length)?;
 
         if bits & !mask(length) != 0 {
@@ -30,7 +30,7 @@ impl Vector {
     ///
     /// # Errors
     /// Rejects a length above capacity.
-    pub fn zeros(length: usize) -> Result<Self> {
+    pub fn zeros(length: usize) -> Gf2Result<Self> {
         Self::from_bits(length, 0)
     }
 
@@ -38,7 +38,7 @@ impl Vector {
     ///
     /// # Errors
     /// Rejects an unsupported length or an out-of-range coordinate.
-    pub fn basis(length: usize, index: usize) -> Result<Self> {
+    pub fn basis(length: usize, index: usize) -> Gf2Result<Self> {
         let mut vector = Self::zeros(length)?;
 
         vector.set(index, true)?;
@@ -74,7 +74,7 @@ impl Vector {
     ///
     /// # Errors
     /// Rejects an out-of-range coordinate without modifying the vector.
-    pub fn set(&mut self, index: usize, value: bool) -> Result<()> {
+    pub fn set(&mut self, index: usize, value: bool) -> Gf2Result<()> {
         if index >= self.length {
             return Err(Error::IndexOutOfBounds {
                 index,
@@ -101,7 +101,7 @@ impl Vector {
     ///
     /// # Errors
     /// Rejects a vector of a different length.
-    pub fn xor(self, other: Self) -> Result<Self> {
+    pub fn xor(self, other: Self) -> Gf2Result<Self> {
         check_length(self.length, other.length)?;
         Ok(Self {
             length: self.length,
@@ -113,14 +113,14 @@ impl Vector {
     ///
     /// # Errors
     /// Rejects a vector of a different length.
-    pub fn dot(self, other: Self) -> Result<bool> {
+    pub fn dot(self, other: Self) -> Gf2Result<bool> {
         check_length(self.length, other.length)?;
         Ok((self.bits & other.bits).count_ones() % 2 == 1)
     }
 }
 
-impl fmt::Display for Vector {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Display for Vector {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> FmtResult {
         formatter.write_str("[")?;
 
         for (index, value) in self.iter().enumerate() {
@@ -135,14 +135,14 @@ impl fmt::Display for Vector {
     }
 }
 
-pub(crate) fn check_dimension(dimension: usize) -> Result<()> {
+pub(crate) fn check_dimension(dimension: usize) -> Gf2Result<()> {
     if dimension > Vector::CAPACITY {
         return Err(Error::DimensionLimit { actual: dimension });
     }
     Ok(())
 }
 
-pub(crate) fn check_length(expected: usize, actual: usize) -> Result<()> {
+pub(crate) fn check_length(expected: usize, actual: usize) -> Gf2Result<()> {
     if actual != expected {
         return Err(Error::DimensionMismatch { expected, actual });
     }

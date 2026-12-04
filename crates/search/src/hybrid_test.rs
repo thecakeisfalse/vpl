@@ -15,9 +15,15 @@ fn model(accept: bool) -> Rc<Model<'static, kernel::ExactKernel>> {
         roles: vec![Role::Internal],
         dimensions: vec![1, 1, 0, 0],
         tables: [
-            (Op::E(0), vec![1]),
-            (Op::I(0, 0), vec![1]),
-            (Op::U(0), vec![1]),
+            (Op::Empty { module: 0 }, vec![1]),
+            (
+                Op::Internal {
+                    module: 0,
+                    symbol: 0,
+                },
+                vec![1],
+            ),
+            (Op::Finish { module: 0 }, vec![1]),
         ]
         .into_iter()
         .collect(),

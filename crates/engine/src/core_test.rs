@@ -556,7 +556,10 @@ mod explicit_tree_output {
         let tables = model::signature(&roles)
             .into_iter()
             .map(|operation| {
-                let value = u64::from(!matches!(operation, Op::D(_) | Op::K(..) | Op::U(1..)));
+                let value = u64::from(!matches!(
+                    operation,
+                    Op::BottomReturn { .. } | Op::PendingCall { .. } | Op::Finish { module: 1.. }
+                ));
                 let rows = operation.table_rows(&dimensions).unwrap();
 
                 (operation, vec![value; rows])

@@ -19,7 +19,10 @@ pub use model::{ModelOperation as Op, signature};
 
 /// Whether an operation belongs to the well-matched constructor signature.
 pub fn wm_op(op: Op) -> bool {
-    !matches!(op, Op::D(_) | Op::K(..) | Op::U(1..))
+    !matches!(
+        op,
+        Op::BottomReturn { .. } | Op::PendingCall { .. } | Op::Finish { module: 1.. }
+    )
 }
 
 #[derive(Clone, Debug)]
@@ -55,15 +58,30 @@ impl Arena {
     fn feed_stream(&mut self, p: &mut StreamState, w: &[usize], roles: &[Role]) -> Result<()> {
         for &a in w {
             match roles.get(a) {
-                Some(Role::Internal) => p.base = self.add(Op::I(p.s, a), &[p.base])?,
+                Some(Role::Internal) => {
+                    p.base = self.add(
+                        Op::Internal {
+                            module: p.s,
+                            symbol: a,
+                        },
+                        &[p.base],
+                    )?
+                }
                 Some(Role::Call) => {
                     p.stack.push((p.s, p.base, a));
                     p.s = a + 1;
-                    p.base = self.add(Op::E(p.s), &[])?;
+                    p.base = self.add(Op::Empty { module: p.s }, &[])?;
                 }
                 Some(Role::Return) => {
                     if let Some((s, base, c)) = p.stack.pop() {
-                        p.base = self.add(Op::P(s, c, a), &[base, p.base])?;
+                        p.base = self.add(
+                            Op::MatchedCall {
+                                module: s,
+                                call: c,
+                                return_symbol: a,
+                            },
+                            &[base, p.base],
+                        )?;
                         p.s = s;
                     } else {
                         if p.s != 0 || p.entry != 0 {
@@ -73,7 +91,7 @@ impl Arena {
                             .into());
                         }
 
-                        p.base = self.add(Op::D(a), &[p.base])?;
+                        p.base = self.add(Op::BottomReturn { symbol: a }, &[p.base])?;
                     }
                 }
                 _ => {
@@ -90,13 +108,13 @@ impl Arena {
 
     fn fold_stream(&mut self, p: &StreamState, mut t: Id) -> Result<Id> {
         for &(s, base, c) in p.stack.iter().rev() {
-            t = self.add(Op::K(s, c), &[base, t])?;
+            t = self.add(Op::PendingCall { module: s, call: c }, &[base, t])?;
         }
         Ok(t)
     }
 
     fn finish_stream(&mut self, p: &StreamState) -> Result<Id> {
-        let t = self.add(Op::U(p.s), &[p.base])?;
+        let t = self.add(Op::Finish { module: p.s }, &[p.base])?;
         self.fold_stream(p, t)
     }
 
@@ -114,7 +132,7 @@ impl Arena {
             .into());
         }
 
-        let base = self.add(Op::E(s), &[])?;
+        let base = self.add(Op::Empty { module: s }, &[])?;
 
         let mut p = StreamState {
             s,
@@ -198,7 +216,7 @@ impl Arena {
 
         self.feed_stream(&mut p, u, roles)?;
 
-        if p.s != s || self.nodes[p.base].op != Op::E(s) {
+        if p.s != s || self.nodes[p.base].op != (Op::Empty { module: s }) {
             return Err(Failure::Invariant {
                 operation: "transfer entry prefix",
             }
@@ -234,20 +252,24 @@ impl Arena {
         };
 
         match n.op {
-            Op::E(_) => (),
+            Op::Empty { .. } => (),
             Op::Hole => *after = true,
-            Op::U(_) => self.visit_context(n.kids[0], left, right, after),
-            Op::I(_, c) | Op::D(c) => {
+            Op::Finish { .. } => self.visit_context(n.kids[0], left, right, after),
+            Op::Internal { symbol: c, .. } | Op::BottomReturn { symbol: c } => {
                 self.visit_context(n.kids[0], left, right, after);
                 push(c, left, right, *after);
             }
-            Op::P(_, c, r) => {
+            Op::MatchedCall {
+                call: c,
+                return_symbol: r,
+                ..
+            } => {
                 self.visit_context(n.kids[0], left, right, after);
                 push(c, left, right, *after);
                 self.visit_context(n.kids[1], left, right, after);
                 push(r, left, right, *after);
             }
-            Op::K(_, c) => {
+            Op::PendingCall { call: c, .. } => {
                 self.visit_context(n.kids[0], left, right, after);
                 push(c, left, right, *after);
                 self.visit_context(n.kids[1], left, right, after);
@@ -442,7 +464,8 @@ impl Arena {
             cap,
             height_cap,
         };
-        a.add(Op::E(0), &[]).expect("first reserved constant fits");
+        a.add(Op::Empty { module: 0 }, &[])
+            .expect("first reserved constant fits");
         a.add(Op::Hole, &[]).expect("second reserved constant fits");
         a
     }
@@ -490,8 +513,8 @@ impl Arena {
         }
 
         let own = match op {
-            Op::E(_) | Op::U(_) | Op::Hole => 0usize,
-            Op::P(..) => 2,
+            Op::Empty { .. } | Op::Finish { .. } | Op::Hole => 0usize,
+            Op::MatchedCall { .. } => 2,
             _ => 1,
         };
 
@@ -559,19 +582,23 @@ impl Arena {
         let n = &self.nodes[t];
 
         match n.op {
-            Op::E(_) => (),
-            Op::U(_) => self.decode_into(n.kids[0], w),
-            Op::I(_, s) | Op::D(s) => {
+            Op::Empty { .. } => (),
+            Op::Finish { .. } => self.decode_into(n.kids[0], w),
+            Op::Internal { symbol: s, .. } | Op::BottomReturn { symbol: s } => {
                 self.decode_into(n.kids[0], w);
                 w.push(s);
             }
-            Op::P(_, c, r) => {
+            Op::MatchedCall {
+                call: c,
+                return_symbol: r,
+                ..
+            } => {
                 self.decode_into(n.kids[0], w);
                 w.push(c);
                 self.decode_into(n.kids[1], w);
                 w.push(r);
             }
-            Op::K(_, c) => {
+            Op::PendingCall { call: c, .. } => {
                 self.decode_into(n.kids[0], w);
                 w.push(c);
                 self.decode_into(n.kids[1], w);

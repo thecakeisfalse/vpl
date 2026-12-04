@@ -25,7 +25,7 @@ fn constructor_rejects_bad_counts_shapes_and_high_bits() {
     let mut data = rejecting_data(2);
 
     data.tables
-        .get_mut(&Op::E(0))
+        .get_mut(&Op::Empty { module: 0 })
         .expect("root constant exists")
         .clear();
     assert!(Model::new(&kernel::ExactKernel, data).is_err());
@@ -33,7 +33,7 @@ fn constructor_rejects_bad_counts_shapes_and_high_bits() {
     let mut data = rejecting_data(2);
 
     data.tables
-        .get_mut(&Op::E(0))
+        .get_mut(&Op::Empty { module: 0 })
         .expect("root constant exists")[0] = 1;
     assert!(Model::new(&kernel::ExactKernel, data).is_err());
 
@@ -86,9 +86,26 @@ fn prediction_validates_alphabet_and_indices() -> ModelResult<()> {
 fn operation_evaluation_rejects_unknown_operations_and_invalid_operands() -> ModelResult<()> {
     let model = universal()?;
 
-    assert_eq!(model.evaluate(Op::I(0, 0), 1, 0)?, 1);
+    assert_eq!(
+        model.evaluate(
+            Op::Internal {
+                module: 0,
+                symbol: 0
+            },
+            1,
+            0
+        )?,
+        1
+    );
     assert!(matches!(
-        model.evaluate(Op::I(0, 1), 1, 0),
+        model.evaluate(
+            Op::Internal {
+                module: 0,
+                symbol: 1
+            },
+            1,
+            0
+        ),
         Err(Error::UnknownOperation { .. })
     ));
     assert!(matches!(
@@ -96,7 +113,14 @@ fn operation_evaluation_rejects_unknown_operations_and_invalid_operands() -> Mod
         Err(Error::UnknownOperation { .. })
     ));
     assert!(matches!(
-        model.evaluate(Op::I(0, 0), 2, 0),
+        model.evaluate(
+            Op::Internal {
+                module: 0,
+                symbol: 0
+            },
+            2,
+            0
+        ),
         Err(Error::InvalidOperand { input: 0, .. })
     ));
     Ok(())
@@ -127,9 +151,12 @@ fn empty_alphabet_can_accept_epsilon_without_any_transitions() -> ModelResult<()
     let data = ModelData {
         roles: vec![],
         dimensions: vec![1, 1],
-        tables: [(Op::E(0), vec![1]), (Op::U(0), vec![1])]
-            .into_iter()
-            .collect(),
+        tables: [
+            (Op::Empty { module: 0 }, vec![1]),
+            (Op::Finish { module: 0 }, vec![1]),
+        ]
+        .into_iter()
+        .collect(),
         final_vector: 1,
     };
     let model = Model::new(&kernel::ExactKernel, data)?;
@@ -159,7 +186,10 @@ fn large_alphabet_models_preserve_internal_and_nested_high_index_symbols() -> Mo
             let rows = op
                 .table_rows(&dimensions)
                 .expect("fixture sort indices and dimensions are valid");
-            let value = u64::from(!matches!(op, Op::D(_) | Op::K(..)));
+            let value = u64::from(!matches!(
+                op,
+                Op::BottomReturn { .. } | Op::PendingCall { .. }
+            ));
 
             (op, vec![value; rows])
         })

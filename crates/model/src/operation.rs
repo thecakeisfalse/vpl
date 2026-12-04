@@ -1,35 +1,66 @@
-//! Canonical operations and sorts of the linear VPA representation.
+//! Canonical word-to-tree constructors and their typed operand layouts.
 
 use kernel::Role;
 use std::collections::BTreeSet;
 
-/// Canonical linear operations. Root=0, Body(c)=c+1;
-/// flat sorts are B_s=2s and F_s=2s+1.
+/// Constructors of the canonical tree representation of a word.
+/// Module zero is the root; the body of call symbol `c` uses module `c + 1`.
+/// Flat sorts are prefix `B_s = 2s` and output `F_s = 2s + 1`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, serde::Serialize)]
 pub enum Op {
-    /// Empty prefix in a module.
-    E(usize),
-    /// Internal-symbol step in a module.
-    I(usize, usize),
-    /// Return-symbol step at the root stack bottom.
-    D(usize),
+    /// Start an empty prefix.
+    Empty {
+        /// Prefix module; zero denotes the root.
+        module: usize,
+    },
+    /// Append an internal symbol to a prefix.
+    Internal {
+        /// Module containing the prefix.
+        module: usize,
+        /// Input symbol classified as internal.
+        symbol: usize,
+    },
+    /// Append a return read at the root stack bottom.
+    BottomReturn {
+        /// Input return symbol.
+        symbol: usize,
+    },
     /// Fold a matched call/body/return into its caller prefix.
-    P(usize, usize, usize),
-    /// Compose a caller prefix with an unfinished call output.
-    K(usize, usize),
-    /// Convert a module prefix into its output vector.
-    U(usize),
+    MatchedCall {
+        /// Caller module; zero denotes the root.
+        module: usize,
+        /// Input call symbol opening the body.
+        call: usize,
+        /// Input return symbol closing the body.
+        return_symbol: usize,
+    },
+    /// Compose a caller prefix with the output of an unfinished call.
+    PendingCall {
+        /// Caller module; zero denotes the root.
+        module: usize,
+        /// Input call symbol whose body remains open.
+        call: usize,
+    },
+    /// Convert a module prefix into its output value.
+    Finish {
+        /// Module whose prefix is converted.
+        module: usize,
+    },
     /// Context hole; excluded from a complete model signature.
     Hole,
 }
 
 impl Op {
-    /// Output sort, absent for a context hole.
+    /// Output sort; absent for a hole or an unrepresentable module index.
     pub fn output_sort(self) -> Option<usize> {
         match self {
-            Self::E(s) | Self::I(s, _) | Self::P(s, _, _) => Some(2 * s),
-            Self::K(s, _) | Self::U(s) => Some(2 * s + 1),
-            Self::D(_) => Some(0),
+            Self::Empty { module }
+            | Self::Internal { module, .. }
+            | Self::MatchedCall { module, .. } => module.checked_mul(2),
+            Self::PendingCall { module, .. } | Self::Finish { module } => {
+                module.checked_mul(2)?.checked_add(1)
+            }
+            Self::BottomReturn { .. } => Some(0),
             Self::Hole => None,
         }
     }
@@ -46,13 +77,17 @@ impl Op {
 
     fn checked_input_sorts(self) -> Option<Vec<usize>> {
         Some(match self {
-            Self::E(_) | Self::Hole => vec![],
-            Self::I(s, _) | Self::U(s) => vec![s.checked_mul(2)?],
-            Self::D(_) => vec![0],
-            Self::P(s, c, _) => vec![s.checked_mul(2)?, c.checked_add(1)?.checked_mul(2)?],
-            Self::K(s, c) => vec![
-                s.checked_mul(2)?,
-                c.checked_add(1)?.checked_mul(2)?.checked_add(1)?,
+            Self::Empty { .. } | Self::Hole => vec![],
+            Self::Internal { module, .. } | Self::Finish { module } => {
+                vec![module.checked_mul(2)?]
+            }
+            Self::BottomReturn { .. } => vec![0],
+            Self::MatchedCall { module, call, .. } => {
+                vec![module.checked_mul(2)?, call.checked_add(1)?.checked_mul(2)?]
+            }
+            Self::PendingCall { module, call } => vec![
+                module.checked_mul(2)?,
+                call.checked_add(1)?.checked_mul(2)?.checked_add(1)?,
             ],
         })
     }
@@ -72,59 +107,54 @@ impl Op {
             })
     }
 
-    /// Number of operands.
+    /// Number of child trees, independent of the constructor's named parameters.
     pub fn arity(self) -> usize {
         match self {
-            Self::E(_) | Self::Hole => 0,
-            Self::P(..) | Self::K(..) => 2,
+            Self::Empty { .. } | Self::Hole => 0,
+            Self::MatchedCall { .. } | Self::PendingCall { .. } => 2,
             _ => 1,
         }
     }
 
-    /// Canonical integer tuple identifying this operation.
-    pub fn code(self) -> (u8, usize, usize, usize) {
-        match self {
-            Self::E(s) => (0, s, 0, 0),
-            Self::I(s, a) => (1, s, a, 0),
-            Self::D(r) => (2, 0, r, 0),
-            Self::P(s, c, r) => (3, s, c, r),
-            Self::K(s, c) => (4, s, c, 0),
-            Self::U(s) => (5, s, 0, 0),
-            Self::Hole => (6, 0, 0, 0),
-        }
-    }
-
-    /// Visibility roles required by this operation.
+    /// Visibility roles required by this constructor and its module.
     pub fn requirements(self) -> Vec<(usize, Role)> {
-        let mut req = BTreeSet::new();
+        let mut required = BTreeSet::new();
 
-        let parent = match self {
-            Self::E(s) | Self::I(s, _) | Self::P(s, _, _) | Self::K(s, _) | Self::U(s) => s,
+        let module = match self {
+            Self::Empty { module }
+            | Self::Internal { module, .. }
+            | Self::MatchedCall { module, .. }
+            | Self::PendingCall { module, .. }
+            | Self::Finish { module } => module,
             _ => 0,
         };
 
-        if parent > 0 {
-            req.insert((parent - 1, Role::Call));
+        if module > 0 {
+            required.insert((module - 1, Role::Call));
         }
 
         match self {
-            Self::I(_, a) => {
-                req.insert((a, Role::Internal));
+            Self::Internal { symbol, .. } => {
+                required.insert((symbol, Role::Internal));
             }
-            Self::D(r) => {
-                req.insert((r, Role::Return));
+            Self::BottomReturn { symbol } => {
+                required.insert((symbol, Role::Return));
             }
-            Self::P(_, c, r) => {
-                req.insert((c, Role::Call));
-                req.insert((r, Role::Return));
+            Self::MatchedCall {
+                call,
+                return_symbol,
+                ..
+            } => {
+                required.insert((call, Role::Call));
+                required.insert((return_symbol, Role::Return));
             }
-            Self::K(_, c) => {
-                req.insert((c, Role::Call));
+            Self::PendingCall { call, .. } => {
+                required.insert((call, Role::Call));
             }
             _ => (),
         }
 
-        req.into_iter().collect()
+        required.into_iter().collect()
     }
 }
 
@@ -134,50 +164,58 @@ pub fn sort_count(alphabet_size: usize) -> Option<usize> {
     alphabet_size.checked_add(1)?.checked_mul(2)
 }
 
-/// Complete operation set for the given visibility partition.
+/// Complete constructor set for the given visibility partition.
 pub fn signature(roles: &[Role]) -> Vec<Op> {
-    let sorts = std::iter::once(0)
+    let modules = std::iter::once(0)
         .chain(
             roles
                 .iter()
                 .enumerate()
-                .filter(|(_, r)| **r == Role::Call)
-                .map(|(c, _)| c + 1),
+                .filter(|(_, role)| **role == Role::Call)
+                .map(|(call, _)| call + 1),
         )
         .collect::<Vec<_>>();
 
-    let mut ops = vec![];
+    let mut operations = vec![];
 
-    for s in sorts {
-        ops.push(Op::E(s));
-        ops.push(Op::U(s));
+    for module in modules {
+        operations.push(Op::Empty { module });
+        operations.push(Op::Finish { module });
 
-        for (a, &r) in roles.iter().enumerate() {
-            if r == Role::Internal {
-                ops.push(Op::I(s, a));
+        for (symbol, &role) in roles.iter().enumerate() {
+            if role == Role::Internal {
+                operations.push(Op::Internal { module, symbol });
             }
         }
 
-        for (c, &rc) in roles.iter().enumerate() {
-            if rc == Role::Call {
-                for (r, &rr) in roles.iter().enumerate() {
-                    if rr == Role::Return {
-                        ops.push(Op::P(s, c, r));
-                    }
+        for (call, &call_role) in roles.iter().enumerate() {
+            if call_role != Role::Call {
+                continue;
+            }
+
+            for (return_symbol, &return_role) in roles.iter().enumerate() {
+                if return_role != Role::Return {
+                    continue;
                 }
 
-                ops.push(Op::K(s, c));
+                operations.push(Op::MatchedCall {
+                    module,
+                    call,
+                    return_symbol,
+                });
             }
+
+            operations.push(Op::PendingCall { module, call });
         }
     }
 
-    for (r, &rr) in roles.iter().enumerate() {
-        if rr == Role::Return {
-            ops.push(Op::D(r));
+    for (symbol, &role) in roles.iter().enumerate() {
+        if role == Role::Return {
+            operations.push(Op::BottomReturn { symbol });
         }
     }
 
-    ops
+    operations
 }
 
 #[cfg(test)]

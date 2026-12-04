@@ -86,16 +86,26 @@ fn term_tree(roles: &[Role], w: &[usize]) -> Option<(Vec<Term>, usize)> {
 
     let mut nodes = vec![];
     let mut s = 0;
-    let mut current = add(&mut nodes, 0, Op::E(0), vec![]);
+    let mut current = add(&mut nodes, 0, Op::Empty { module: 0 }, vec![]);
     let mut stack = vec![];
 
     for &a in w {
         match roles[a] {
-            Role::Internal => current = add(&mut nodes, s, Op::I(s, a), vec![current]),
+            Role::Internal => {
+                current = add(
+                    &mut nodes,
+                    s,
+                    Op::Internal {
+                        module: s,
+                        symbol: a,
+                    },
+                    vec![current],
+                )
+            }
             Role::Call => {
                 stack.push((s, current, a));
                 s = a + 1;
-                current = add(&mut nodes, s, Op::E(s), vec![]);
+                current = add(&mut nodes, s, Op::Empty { module: s }, vec![]);
             }
             Role::Return => {
                 let (parent, prefix, c) = stack.pop()?;
@@ -103,7 +113,11 @@ fn term_tree(roles: &[Role], w: &[usize]) -> Option<(Vec<Term>, usize)> {
                 current = add(
                     &mut nodes,
                     parent,
-                    Op::P(parent, c, a),
+                    Op::MatchedCall {
+                        module: parent,
+                        call: c,
+                        return_symbol: a,
+                    },
                     vec![prefix, current],
                 );
                 s = parent;
@@ -126,12 +140,16 @@ fn render(nodes: &[Term], id: usize, hole: Option<usize>, out: &mut Vec<Option<u
     }
 
     match nodes[id].op {
-        Op::E(_) => {}
-        Op::I(_, a) => {
+        Op::Empty { .. } => {}
+        Op::Internal { symbol: a, .. } => {
             render(nodes, nodes[id].kids[0], hole, out);
             out.push(Some(a));
         }
-        Op::P(_, c, r) => {
+        Op::MatchedCall {
+            call: c,
+            return_symbol: r,
+            ..
+        } => {
             render(nodes, nodes[id].kids[0], hole, out);
             out.push(Some(c));
             render(nodes, nodes[id].kids[1], hole, out);
@@ -411,13 +429,16 @@ impl<'k, K: Kernel, F: FnMut(&[usize]) -> Result<bool, Error>> Table<'k, K, F> {
             let mut values = Vec::with_capacity(size);
 
             match op {
-                Op::E(s) => {
+                Op::Empty { module: s } => {
                     let Some(v) = self.target(s, vec![], reps)? else {
                         return Ok(None);
                     };
                     values.push(v);
                 }
-                Op::I(s, a) => {
+                Op::Internal {
+                    module: s,
+                    symbol: a,
+                } => {
                     for (_, x) in &reps[s] {
                         let Some(v) = self.target(s, joined(x, &[a], &[]), reps)? else {
                             return Ok(None);
@@ -425,7 +446,11 @@ impl<'k, K: Kernel, F: FnMut(&[usize]) -> Result<bool, Error>> Table<'k, K, F> {
                         values.push(v);
                     }
                 }
-                Op::P(s, c, r) => {
+                Op::MatchedCall {
+                    module: s,
+                    call: c,
+                    return_symbol: r,
+                } => {
                     for (_, x) in &reps[s] {
                         for (_, y) in &reps[c + 1] {
                             let middle = joined(&[c], y, &[r]);
@@ -436,7 +461,7 @@ impl<'k, K: Kernel, F: FnMut(&[usize]) -> Result<bool, Error>> Table<'k, K, F> {
                         }
                     }
                 }
-                Op::U(0) => {
+                Op::Finish { module: 0 } => {
                     for (_, x) in &reps[0] {
                         values.push(u64::from(self.oracle.ask(x.clone())?));
                     }

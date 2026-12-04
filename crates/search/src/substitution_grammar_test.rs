@@ -143,9 +143,9 @@ fn missing_three() -> Model<'static, kernel::ExactKernel> {
         .into_iter()
         .map(|op| {
             let row = match op {
-                Op::E(_) => vec![1],
-                Op::U(_) => vec![1; 7],
-                Op::I(_, atom) => (0..7)
+                Op::Empty { .. } => vec![1],
+                Op::Finish { .. } => vec![1; 7],
+                Op::Internal { symbol: atom, .. } => (0..7)
                     .map(|mask| {
                         let bit = if atom % 2 == 1 { 1 << (atom / 2) } else { 0 };
                         let next = mask | bit;

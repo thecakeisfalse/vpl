@@ -639,10 +639,16 @@ fn seed_clause(arena: &mut Arena, a: usize, w: &[usize]) -> Result<RankCertifica
     let mut e = 1;
 
     for &c in w {
-        e = arena.add(Op::I(0, c), &[e])?;
+        e = arena.add(
+            Op::Internal {
+                module: 0,
+                symbol: c,
+            },
+            &[e],
+        )?;
     }
 
-    e = arena.add(Op::U(0), &[e])?;
+    e = arena.add(Op::Finish { module: 0 }, &[e])?;
 
     let roots = vec![0, x, e, 1];
     let support = arena.support(&roots);

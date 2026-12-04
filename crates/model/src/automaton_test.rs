@@ -32,7 +32,7 @@ fn hypothesis(roles: Vec<Role>, width: usize, mut seed: u64) -> ModelData {
             table.push((seed >> 32) & mask);
         }
 
-        if matches!(op, Op::E(_)) {
+        if matches!(op, Op::Empty { .. }) {
             table[0] = 1;
         }
 
@@ -135,9 +135,11 @@ fn matched_return_restores_caller_when_child_functional_is_zero() -> ModelResult
         table.fill(1);
     }
 
-    hyp.tables.insert(Op::K(0, 0), vec![0]);
-    hyp.tables.insert(Op::K(1, 0), vec![0]);
-    hyp.tables.insert(Op::D(1), vec![0]);
+    hyp.tables
+        .insert(Op::PendingCall { module: 0, call: 0 }, vec![0]);
+    hyp.tables
+        .insert(Op::PendingCall { module: 1, call: 0 }, vec![0]);
+    hyp.tables.insert(Op::BottomReturn { symbol: 1 }, vec![0]);
 
     let model = Model::new(&kernel::ExactKernel, hyp)?;
     let vpa = Vpa::from_model(&model, ExportLimits::default())?;

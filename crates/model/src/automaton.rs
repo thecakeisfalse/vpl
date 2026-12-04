@@ -242,7 +242,7 @@ fn expand<K: Kernel>(model: &Model<'_, K>, limits: ExportLimits) -> Result<Vpa, 
 
     expansion.intern(Control {
         module: 0,
-        prefix: model.apply(Op::E(0), 0, 0),
+        prefix: model.apply(Op::Empty { module: 0 }, 0, 0),
         functional: model.final_vector(),
     })?;
 
@@ -272,7 +272,13 @@ impl<K: Kernel> Expansion<'_, '_, K> {
         }
 
         let state = self.controls.len();
-        let output = self.model.apply(Op::U(control.module), control.prefix, 0);
+        let output = self.model.apply(
+            Op::Finish {
+                module: control.module,
+            },
+            control.prefix,
+            0,
+        );
 
         self.controls.push(control);
         self.index.insert(control, state);
@@ -337,7 +343,14 @@ impl<K: Kernel> Expansion<'_, '_, K> {
 
         for i in 0..self.internals.len() {
             let symbol = self.internals[i];
-            let prefix = self.model.apply(Op::I(q.module, symbol), q.prefix, 0);
+            let prefix = self.model.apply(
+                Op::Internal {
+                    module: q.module,
+                    symbol,
+                },
+                q.prefix,
+                0,
+            );
 
             self.edge(
                 state,
@@ -350,7 +363,7 @@ impl<K: Kernel> Expansion<'_, '_, K> {
         for i in 0..self.calls.len() {
             let call = self.calls[i];
             let module = call + 1;
-            let prefix = self.model.apply(Op::E(module), 0, 0);
+            let prefix = self.model.apply(Op::Empty { module }, 0, 0);
             let mut functional = 0;
 
             if prefix == 0 {
@@ -358,7 +371,14 @@ impl<K: Kernel> Expansion<'_, '_, K> {
             }
 
             for bit in 0..self.model.dimensions()[2 * module + 1] {
-                let image = self.model.apply(Op::K(q.module, call), q.prefix, 1 << bit);
+                let image = self.model.apply(
+                    Op::PendingCall {
+                        module: q.module,
+                        call,
+                    },
+                    q.prefix,
+                    1 << bit,
+                );
 
                 if self
                     .model
@@ -392,7 +412,7 @@ impl<K: Kernel> Expansion<'_, '_, K> {
             let symbol = self.returns[i];
 
             if q.module == 0 {
-                let prefix = self.model.apply(Op::D(symbol), q.prefix, 0);
+                let prefix = self.model.apply(Op::BottomReturn { symbol }, q.prefix, 0);
 
                 self.edge(
                     state,
@@ -441,7 +461,11 @@ impl<K: Kernel> Expansion<'_, '_, K> {
         let caller = self.controls[stack.caller];
         let body = self.controls[state];
         let prefix = self.model.apply(
-            Op::P(caller.module, stack.call, symbol),
+            Op::MatchedCall {
+                module: caller.module,
+                call: stack.call,
+                return_symbol: symbol,
+            },
             caller.prefix,
             body.prefix,
         );

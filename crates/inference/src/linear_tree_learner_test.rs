@@ -444,14 +444,28 @@ mod replaceable_learning {
         type State = LengthState;
 
         fn operations(&self) -> impl Iterator<Item = Op> {
-            [Op::E(0), Op::I(0, 0), Op::U(0)].into_iter()
+            [
+                Op::Empty { module: 0 },
+                Op::Internal {
+                    module: 0,
+                    symbol: 0,
+                },
+                Op::Finish { module: 0 },
+            ]
+            .into_iter()
         }
 
         fn transition(&self, op: Op, children: &[LengthState]) -> ModelResult<LengthState> {
             match (op, children) {
-                (Op::E(0), []) => Ok(LengthState::Empty),
-                (Op::I(0, 0), [_]) => Ok(LengthState::Nonempty),
-                (Op::U(0), [state]) => Ok(*state),
+                (Op::Empty { module: 0 }, []) => Ok(LengthState::Empty),
+                (
+                    Op::Internal {
+                        module: 0,
+                        symbol: 0,
+                    },
+                    [_],
+                ) => Ok(LengthState::Nonempty),
+                (Op::Finish { module: 0 }, [state]) => Ok(*state),
                 _ => Err(model::Error::UnknownOperation { operation: op }),
             }
         }
