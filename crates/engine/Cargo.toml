@@ -1,0 +1,55 @@
+[package]
+name = "vpl-engine"
+description = "Learning sessions, membership queries and resource orchestration"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+name = "engine"
+
+[lints]
+workspace = true
+
+[features]
+default = ["z3"]
+z3 = ["dep:z3"]
+
+[dependencies]
+inference = { package = "vpl-inference", path = "../inference" }
+search = { package = "vpl-search", path = "../search" }
+tracing.workspace = true
+model = { package = "vpl-model", path = "../model" }
+thiserror = "2"
+z3 = { version = "=0.21.1", default-features = false, optional = true }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["arbitrary_precision"] }
+kernel = { package = "vpl-kernel", path = "../kernel" }
+
+[dev-dependencies]
+gf2.workspace = true
+tracing-subscriber.workspace = true
+
+[[test]]
+name = "errors"
+path = "src/error_test.rs"
+required-features = ["z3"]
+
+[[test]]
+name = "engine"
+path = "src/lib_test.rs"
+required-features = ["z3"]
+
+[[test]]
+name = "regression"
+path = "src/regression_test.rs"
+required-features = ["z3"]
+
+[[test]]
+name = "core"
+path = "src/core_test.rs"
+
+[[test]]
+name = "languages"
+path = "../../tests/languages.rs"
+required-features = ["z3"]

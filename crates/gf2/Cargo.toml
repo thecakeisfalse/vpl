@@ -1,0 +1,12 @@
+[package]
+name = "vpl-gf2"
+description = "Checked packed binary vectors and matrices over GF(2)"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+name = "gf2"
+
+[lints]
+workspace = true
