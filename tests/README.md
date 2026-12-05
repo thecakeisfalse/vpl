@@ -9,7 +9,10 @@
 [`1d54c00`](https://github.com/xdjia/vstar/tree/1d54c00740738dcbbdcff3f081131a8f0bf94913/lark-examples)
 и тем же атомарным проекциям, которые использовались в сохранённом recovery R01.
 Точные hashes исходных корпусов, seeds и stress-панелей находятся в
-`provenance.json`. Условия baseline: XML 208000 MQ, While и MathExpr 1000000 MQ,
+`provenance.json`. Для MathExpr без seeds ожидаемые предсказания усилены
+до проверенных 100% corpus/stress после успешного запуска без старого лимита
+памяти; слова, их oracle-метки и seeds не изменены. Hash этого дополнительного
+reference score также сохранён в provenance.json. Условия baseline: XML 208000 MQ, While и MathExpr 1000000 MQ,
 Lisp 16000 MQ, JSON 541000 MQ; роли неизвестны. Начальные слова необязательны
 и повторно проверяются learner в общем бюджете.
 

@@ -124,7 +124,10 @@ fn all_two_by_two_certificate_rows_require_actual_block_diagonal_paid_evidence()
                 database.excludes(&[role], 2, TermDomain::General);
             }
 
-            let cache_entries = database.cache.len();
+            let cache_key = database
+                .cache
+                .as_ref()
+                .map(|selection| (selection.roles.clone(), selection.domain));
 
             certificate.basis = vec![first, second];
 
@@ -142,7 +145,13 @@ fn all_two_by_two_certificate_rows_require_actual_block_diagonal_paid_evidence()
             assert!(result.unwrap_err().is_invariant());
             assert_eq!(database.source_certificates, 1);
             assert_eq!(database.block_count(), 2);
-            assert_eq!(database.cache.len(), cache_entries);
+            assert_eq!(
+                database
+                    .cache
+                    .as_ref()
+                    .map(|selection| (selection.roles.clone(), selection.domain)),
+                cache_key
+            );
             assert!(database.compiled.get().is_some());
 
             let bounds_after: Vec<_> = database
@@ -166,4 +175,77 @@ fn certificate_validation_inverts_each_component_once() {
     database.add_seed(&mut arena, &[0], &raw, 4).unwrap();
 
     assert_eq!(*kernel.inverse_sizes.borrow(), vec![1, 1]);
+}
+
+#[test]
+fn scanning_role_assignments_retains_only_the_current_selection() {
+    let mut database = Database::new(8, &kernel::ExactKernel);
+    let mut roles = vec![Role::Internal; 8];
+
+    loop {
+        let dimensions = database.dimensions(&roles, TermDomain::General);
+
+        assert_eq!(dimensions, vec![0; 18]);
+        assert!(database.cache.as_ref().is_some_and(|selection| {
+            selection.roles == roles && selection.dimensions.len() == 18
+        }));
+
+        if !kernel::count_constraints::advance_roles(&mut roles) {
+            break;
+        }
+    }
+}
+
+#[test]
+fn replacing_cached_roles_or_domain_preserves_certified_verdicts() -> Result<()> {
+    let mut arena = Arena::new(100, 8);
+    let mut database = database();
+    let raw = [(vec![0], true)].into_iter().collect();
+
+    database.add_seed(&mut arena, &[0], &raw, 4)?;
+
+    for domain in [TermDomain::General, TermDomain::WellMatched] {
+        for role in Role::ALL {
+            let mut reference = self::database();
+
+            reference.add_seed(&mut arena, &[0], &raw, 4)?;
+
+            let expected = reference.dimensions(&[role], domain);
+            let actual = database.dimensions(&[role], domain);
+            let checks = database.checks;
+            let hits = database.cache_hits;
+
+            assert_eq!(actual, expected);
+            assert_eq!(database.dimensions(&[role], domain), expected);
+            assert_eq!(database.checks, checks);
+            assert_eq!(database.cache_hits, hits + 1);
+
+            for rank in 0..=4 {
+                assert_eq!(
+                    database.excludes(&[role], rank, domain),
+                    !within_rank(expected.iter().copied(), rank)
+                );
+            }
+        }
+    }
+
+    Ok(())
+}
+
+#[test]
+fn committing_a_certificate_invalidates_the_current_selection() -> Result<()> {
+    let mut arena = Arena::new(100, 8);
+    let mut database = database();
+    let raw = [(vec![0], true)].into_iter().collect();
+
+    assert_eq!(
+        database.dimensions(&[Role::Internal], TermDomain::General),
+        vec![0; 4]
+    );
+
+    database.add_seed(&mut arena, &[0], &raw, 4)?;
+
+    assert!(database.cache.is_none());
+    assert!(database.excludes(&[Role::Internal], 0, TermDomain::General));
+    Ok(())
 }

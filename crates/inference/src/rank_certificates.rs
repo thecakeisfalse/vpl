@@ -135,7 +135,11 @@ fn make_guard(
     }
 }
 
-type RoleSelections = BTreeMap<(Vec<Role>, TermDomain), Vec<Option<SelectedDimension>>>;
+struct RoleSelection {
+    roles: Vec<Role>,
+    domain: TermDomain,
+    dimensions: Vec<Option<SelectedDimension>>,
+}
 
 /// Input restrictions and paid observations for a checked basis transfer.
 pub struct Transfer<'a> {
@@ -166,7 +170,7 @@ pub struct Database<'k, K: Kernel> {
     kernel: &'k K,
     a: usize,
     blocks: Vec<Block>,
-    cache: RoleSelections,
+    cache: Option<RoleSelection>,
     compiled: OnceCell<Vec<RoleBound>>,
     /// Time spent preparing labelled blocks, in microseconds.
     pub preparation_us: u128,
@@ -186,7 +190,7 @@ impl<'k, K: Kernel> Database<'k, K> {
             kernel,
             a,
             blocks: vec![],
-            cache: BTreeMap::new(),
+            cache: None,
             compiled: OnceCell::new(),
             preparation_us: 0,
             checks: 0,
@@ -385,41 +389,52 @@ impl<'k, K: Kernel> Database<'k, K> {
 
         self.blocks.extend(pending);
         self.source_certificates += 1;
-        self.cache.clear();
+        self.cache = None;
         self.compiled.take();
         Ok(())
     }
 
-    fn best(&mut self, theta: &[Role], domain: TermDomain) -> Vec<Option<SelectedDimension>> {
+    fn best(&mut self, theta: &[Role], domain: TermDomain) -> &[Option<SelectedDimension>] {
         assert_eq!(theta.len(), self.a);
 
-        let key = (theta.to_vec(), domain);
+        let cached = self
+            .cache
+            .as_ref()
+            .is_some_and(|selection| selection.roles == theta && selection.domain == domain);
 
-        if let Some(v) = self.cache.get(&key) {
+        if cached {
             self.cache_hits += 1;
-            return v.clone();
+        } else {
+            let dimensions = select_dimensions(
+                2 * (self.a + 1),
+                theta,
+                self.blocks.iter().map(|block| GuardedDimension {
+                    sort: block.sort,
+                    minimum: block.matrix.shape().0,
+                    guard: match domain {
+                        TermDomain::General => &block.g,
+                        TermDomain::WellMatched => &block.w,
+                    },
+                }),
+                || self.checks += 1,
+            );
+
+            self.cache = Some(RoleSelection {
+                roles: theta.to_vec(),
+                domain,
+                dimensions,
+            });
         }
 
-        let out = select_dimensions(
-            2 * (self.a + 1),
-            theta,
-            self.blocks.iter().map(|block| GuardedDimension {
-                sort: block.sort,
-                minimum: block.matrix.shape().0,
-                guard: match domain {
-                    TermDomain::General => &block.g,
-                    TermDomain::WellMatched => &block.w,
-                },
-            }),
-            || self.checks += 1,
-        );
-
-        self.cache.insert(key, out.clone());
-        out
+        &self
+            .cache
+            .as_ref()
+            .expect("a matching selection was retained or computed above")
+            .dimensions
     }
 
     /// Compute the strongest applicable witnessed dimension for each sort.
-    /// Retains role selections and updates cache statistics through exclusive access.
+    /// Retains only the last role/domain selection; scanning candidates does not retain history.
     ///
     /// # Panics
     /// The role vector must match the database alphabet size.
@@ -435,7 +450,12 @@ impl<'k, K: Kernel> Database<'k, K> {
     /// # Panics
     /// The role vector must match the database alphabet size.
     pub fn excludes(&mut self, theta: &[Role], d: usize, domain: TermDomain) -> bool {
-        !within_rank(self.dimensions(theta, domain), d)
+        !within_rank(
+            self.best(theta, domain)
+                .iter()
+                .map(|selection| selection.map_or(0, |entry| entry.minimum)),
+            d,
+        )
     }
 
     /// Compile solver-independent bounds for the general constructor signature.
@@ -494,7 +514,7 @@ impl<'k, K: Kernel> Database<'k, K> {
             return Err(Failure::Stopped(Limit::ConditionalIneligible).into());
         }
 
-        let best = self.best(theta, domain);
+        let best = self.best(theta, domain).to_vec();
 
         let size = best
             .iter()

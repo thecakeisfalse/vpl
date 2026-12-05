@@ -13,5 +13,6 @@
   "references/raw/vpa-seeded-vstar-comparison-2026-11-28-r01/inputs/seeds-while.json": "8fea5b09f451d41a1e1f31bccbbf126ca18361e396fbb92a13da657b71115e30",
   "references/raw/vpa-mathexpr-seeded-2026-11-29-r01/corpus-mathexpr.json": "9a796eec767fab782440faee68a7285865a848ec94fd5f34f80d3aa29ac127f8",
   "references/raw/vpa-mathexpr-seeded-2026-11-29-r01/stress-mathexpr.json": "04e45a2371023fc87addf0b41cd1ab55c6bd36aee3f2be6935db0edd13ff0145",
-  "references/raw/vpa-mathexpr-seeded-2026-11-29-r01/inputs/seeds-mathexpr.json": "9c4cfd1261f89f865f73c09232d7340e4c06af85f5841398d46f998d89f39626"
+  "references/raw/vpa-mathexpr-seeded-2026-11-29-r01/inputs/seeds-mathexpr.json": "9c4cfd1261f89f865f73c09232d7340e4c06af85f5841398d46f998d89f39626",
+  ".research/r01-memory-uncapped-20261205/run-00/mathexpr-seedless/score.json": "42059706f2f2aa74043529798e9672daf65e8f8ef2c68d0dee68f767923cff01"
 }
