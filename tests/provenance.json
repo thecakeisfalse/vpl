@@ -1,0 +1,17 @@
+{
+  "references/raw/vpa-seeded-vstar-comparison-2026-11-28-r01/corpus-json.json": "8f9e365821a0c00ff39e9c5fd7db3592ac3f11fedf4d7d33bfb1b31c8b140d20",
+  "references/raw/vpa-seeded-vstar-comparison-2026-11-28-r01/stress-json.json": "2358fb79cfd1939945d714cd1a0e76c0943aec88f8573296bed9be9ba8b2d9ca",
+  "references/raw/vpa-seeded-vstar-comparison-2026-11-28-r01/inputs/seeds-json.json": "9488e4c75561482707cdf7df6595a08e341307e27fca5a5d84e78a87daa9d972",
+  "references/raw/vpa-seeded-vstar-comparison-2026-11-28-r01/corpus-lisp.json": "ab6e2b821e76b7a190c0e75ff0bb58dd04f2466652cd76066e747317e1c94798",
+  "references/raw/vpa-seeded-vstar-comparison-2026-11-28-r01/stress-lisp.json": "934f9fb59fe822c487e65afa2a63721c628730e2958364afc2a89673e67855ec",
+  "references/raw/vpa-seeded-vstar-comparison-2026-11-28-r01/inputs/seeds-lisp.json": "e84d328d78af80d4d3a31215556c07b61ae67c062f1a0db4adcd063a4cf0d04f",
+  "references/raw/vpa-seeded-vstar-comparison-2026-11-28-r01/corpus-xml.json": "a904ac8f6f902440e2dbc10cfc6d54c7cb270a96f6f32aa37305155911448b70",
+  "references/raw/vpa-seeded-vstar-comparison-2026-11-28-r01/stress-xml.json": "924936f1467387fdccdee4d586f92cce317a4910b2163b8f684eb6f753499f35",
+  "references/raw/vpa-seeded-vstar-comparison-2026-11-28-r01/inputs/seeds-xml.json": "83a2c73aace5f6856b269f772640b2e933d00c6e8ae54c5eb98646c2eb6a18fd",
+  "references/raw/vpa-seeded-vstar-comparison-2026-11-28-r01/corpus-while.json": "60b404c8fd339a0e06cd01c7c6413346a440e285ca18eac32a5f74f719a07c9c",
+  "references/raw/vpa-seeded-vstar-comparison-2026-11-28-r01/stress-while.json": "584d46d55dfffbd462b9a9c190944ffb0fb1d92485c4e18885158c59b61610b1",
+  "references/raw/vpa-seeded-vstar-comparison-2026-11-28-r01/inputs/seeds-while.json": "8fea5b09f451d41a1e1f31bccbbf126ca18361e396fbb92a13da657b71115e30",
+  "references/raw/vpa-mathexpr-seeded-2026-11-29-r01/corpus-mathexpr.json": "9a796eec767fab782440faee68a7285865a848ec94fd5f34f80d3aa29ac127f8",
+  "references/raw/vpa-mathexpr-seeded-2026-11-29-r01/stress-mathexpr.json": "04e45a2371023fc87addf0b41cd1ab55c6bd36aee3f2be6935db0edd13ff0145",
+  "references/raw/vpa-mathexpr-seeded-2026-11-29-r01/inputs/seeds-mathexpr.json": "9c4cfd1261f89f865f73c09232d7340e4c06af85f5841398d46f998d89f39626"
+}

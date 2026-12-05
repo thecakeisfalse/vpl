@@ -538,3 +538,16 @@ seeds и готовая разметка ролей не передаются. �
 cargo run --release -p vpl -- --dot model.dot
 dot -Tsvg model.dot -o model.svg
 ```
+
+## Примеры пяти языков
+
+В [tests/](tests/README.md) находятся независимые membership-оракулы для
+JSON, Lisp, XML, While и MathExpr: алфавиты атомов, грамматики, optional seeds
+и фиксированные corpus/stress-примеры. Learner не получает грамматику, роли
+или оценочный корпус. Обычные тесты проверяют оракулы; длительное обучение
+вынесено в отдельный ignored test. Production API и зависимости не изменены.
+
+```sh
+cargo test -p vpl-engine --test languages --locked
+cargo test --release -p vpl-engine --test languages --locked learning_regression -- --ignored --nocapture
+```

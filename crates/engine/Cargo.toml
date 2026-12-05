@@ -48,3 +48,8 @@ required-features = ["z3"]
 [[test]]
 name = "core"
 path = "src/core_test.rs"
+
+[[test]]
+name = "languages"
+path = "../../tests/languages.rs"
+required-features = ["z3"]

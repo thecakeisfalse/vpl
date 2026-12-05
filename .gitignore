@@ -31,3 +31,7 @@ target/
 /docs/
 
 !/.github/workflows/rust.yml
+
+# Frozen examples and provenance for language regression tests.
+!/tests/*.json
+!/tests/VSTAR-LICENSE
