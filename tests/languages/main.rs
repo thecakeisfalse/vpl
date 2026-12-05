@@ -1,5 +1,7 @@
 //! Atomic membership examples and opt-in learning regression for five languages.
 
+#![forbid(unsafe_code)]
+
 mod grammar;
 mod json;
 mod lisp;

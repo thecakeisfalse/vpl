@@ -23,6 +23,8 @@ Call/Return/Internal; токенизация исходного текста н�
   feature `z3`. Сборка `--no-default-features` не зависит от Z3;
   caller собирает `Learner::new` со своим solver и остальными портами.
 - `crates/vpl/` — сборка engine и пример языка сбалансированных скобок с внутренним `x`.
+- `tests/` — отдельный package с общими проверками публичного API learner
+  и примерами membership-оракулов для пяти языков.
 
 `model::ModelOperation` задаёт сорта операндов и проверяемый размер таблицы
 через `table_rows`. Model и fitters используют этот общий расчёт; ограничения
@@ -36,7 +38,7 @@ Arena возвращает `TermId` вместо числового alias: ег�
 
 Kernel использует Serde для enum ролей и thiserror для ошибок. Model использует
 Serde для данных модели; Learner — для диагностик, а также native bindings `z3`
-из prove-rs/z3.rs. Собственный unsafe запрещён во всех семи crates.
+из prove-rs/z3.rs. Собственный unsafe запрещён в коде workspace.
 
 В этом этапе добавлены две сторонние зависимости:
 
@@ -542,13 +544,13 @@ dot -Tsvg model.dot -o model.svg
 
 ## Примеры пяти языков
 
-В [тестах engine](crates/engine/tests/languages/README.md) находятся независимые membership-оракулы для
+В [публичных тестах workspace](tests/languages/README.md) находятся независимые membership-оракулы для
 JSON, Lisp, XML, While и MathExpr: алфавиты атомов, грамматики, optional seeds
 и фиксированные corpus/stress-примеры. Learner не получает грамматику, роли
 или оценочный корпус. Обычные тесты проверяют оракулы; длительное обучение
 вынесено в отдельный ignored test. Production API и зависимости не изменены.
 
 ```sh
-cargo test -p vpl-engine --test languages --locked
-cargo test --release -p vpl-engine --test languages --locked learning_regression -- --ignored --nocapture
+cargo test -p vpl-tests --test languages --locked
+cargo test --release -p vpl-tests --test languages --locked learning_regression -- --ignored --nocapture
 ```

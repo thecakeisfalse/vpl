@@ -318,6 +318,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "vpl-tests"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "vpl-engine",
+]
+
+[[package]]
 name = "z3"
 version = "0.21.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
