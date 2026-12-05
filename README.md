@@ -179,8 +179,9 @@ Learner не дублирует эту проверку. Singular-сертифи
 
 Приватные тесты лежат рядом с реализацией в `*_test.rs` и подключаются
 через `#[cfg(test)]` и короткий `#[path = "name_test.rs"]`.
-Проверки публичного interface также лежат в `src/` и зарегистрированы
-в Cargo.toml как отдельные test targets. Каталогов `tests/` нет.
+Небольшие проверки публичного interface зарегистрированы в Cargo.toml
+как отдельные test targets. Интеграционный набор пяти языков принадлежит
+engine и находится в `crates/engine/tests/languages/`.
 
 ## Регрессионный gate
 
@@ -541,7 +542,7 @@ dot -Tsvg model.dot -o model.svg
 
 ## Примеры пяти языков
 
-В [tests/](tests/README.md) находятся независимые membership-оракулы для
+В [тестах engine](crates/engine/tests/languages/README.md) находятся независимые membership-оракулы для
 JSON, Lisp, XML, While и MathExpr: алфавиты атомов, грамматики, optional seeds
 и фиксированные corpus/stress-примеры. Learner не получает грамматику, роли
 или оценочный корпус. Обычные тесты проверяют оракулы; длительное обучение

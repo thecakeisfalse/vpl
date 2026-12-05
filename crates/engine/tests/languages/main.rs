@@ -37,27 +37,49 @@ struct OracleCheck {
     label: bool,
 }
 
-fn fixtures() -> Result<Vec<Fixture>, serde_json::Error> {
-    serde_json::from_str(include_str!("languages.json"))
+#[derive(Clone, Copy)]
+struct Language {
+    grammar: &'static Grammar,
+    fixture: &'static str,
 }
 
-fn languages() -> [(&'static str, &'static Grammar); 5] {
-    [
-        ("json", &json::GRAMMAR),
-        ("lisp", &lisp::GRAMMAR),
-        ("xml", &xml::GRAMMAR),
-        ("while", &while_lang::GRAMMAR),
-        ("mathexpr", &mathexpr::GRAMMAR),
-    ]
+const JSON: Language = Language {
+    grammar: &json::GRAMMAR,
+    fixture: include_str!("fixtures/json.json"),
+};
+
+const LISP: Language = Language {
+    grammar: &lisp::GRAMMAR,
+    fixture: include_str!("fixtures/lisp.json"),
+};
+
+const XML: Language = Language {
+    grammar: &xml::GRAMMAR,
+    fixture: include_str!("fixtures/xml.json"),
+};
+
+const WHILE: Language = Language {
+    grammar: &while_lang::GRAMMAR,
+    fixture: include_str!("fixtures/while.json"),
+};
+
+const MATH_EXPR: Language = Language {
+    grammar: &mathexpr::GRAMMAR,
+    fixture: include_str!("fixtures/mathexpr.json"),
+};
+
+impl Language {
+    fn fixture(self) -> Result<Fixture, serde_json::Error> {
+        serde_json::from_str(self.fixture)
+    }
 }
 
-fn check_oracle(name: &str, grammar: &Grammar) -> Result<(), Box<dyn Error>> {
+fn check_oracle(language: Language) -> Result<(), Box<dyn Error>> {
+    let grammar = language.grammar;
+    let fixture = language.fixture()?;
+    let name = &fixture.name;
+
     grammar.validate();
-
-    let fixture = fixtures()?
-        .into_iter()
-        .find(|fixture| fixture.name == name)
-        .ok_or_else(|| format!("missing {name} fixture"))?;
 
     assert_eq!(grammar.alphabet, fixture.alphabet);
     assert!(!grammar.accepts(&[]));
@@ -90,42 +112,40 @@ fn check_oracle(name: &str, grammar: &Grammar) -> Result<(), Box<dyn Error>> {
 
 #[test]
 fn json_membership() -> Result<(), Box<dyn Error>> {
-    check_oracle("json", &json::GRAMMAR)
+    check_oracle(JSON)
 }
 
 #[test]
 fn lisp_membership() -> Result<(), Box<dyn Error>> {
-    check_oracle("lisp", &lisp::GRAMMAR)
+    check_oracle(LISP)
 }
 
 #[test]
 fn xml_membership() -> Result<(), Box<dyn Error>> {
-    check_oracle("xml", &xml::GRAMMAR)
+    check_oracle(XML)
 }
 
 #[test]
 fn while_membership() -> Result<(), Box<dyn Error>> {
-    check_oracle("while", &while_lang::GRAMMAR)
+    check_oracle(WHILE)
 }
 
 #[test]
 fn mathexpr_membership() -> Result<(), Box<dyn Error>> {
-    check_oracle("mathexpr", &mathexpr::GRAMMAR)
+    check_oracle(MATH_EXPR)
 }
 
 #[test]
 #[ignore = "ten full learning runs; use release mode and allow up to 90 minutes"]
 fn learning_regression() -> Result<(), Box<dyn Error>> {
-    let fixtures = fixtures()?;
     let mut regressions = Vec::new();
 
-    for (name, grammar) in languages() {
-        grammar.validate();
+    for language in [JSON, LISP, XML, WHILE, MATH_EXPR] {
+        let grammar = language.grammar;
+        let fixture = language.fixture()?;
+        let name = &fixture.name;
 
-        let fixture = fixtures
-            .iter()
-            .find(|fixture| fixture.name == name)
-            .ok_or_else(|| format!("missing {name} fixture"))?;
+        grammar.validate();
 
         assert_eq!(grammar.alphabet, fixture.alphabet);
 

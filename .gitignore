@@ -33,5 +33,6 @@ target/
 !/.github/workflows/rust.yml
 
 # Frozen examples and provenance for language regression tests.
-!/tests/*.json
-!/tests/VSTAR-LICENSE
+!/crates/engine/tests/languages/fixtures/*.json
+!/crates/engine/tests/languages/provenance.json
+!/crates/engine/tests/languages/VSTAR-LICENSE
