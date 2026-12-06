@@ -377,7 +377,11 @@ fn search_adaptive(
 
 #[test]
 fn a_prediction_failure_keeps_the_served_label_and_stops_before_another_query() {
-    let model = Model::rejecting(&kernel::ExactKernel, 1).unwrap();
+    let model = model::LinearTreeAutomaton::rejecting(&kernel::ExactKernel, 1)
+        .and_then(|automaton| {
+            model::Model::from_automaton(vec![kernel::Role::Internal; 1], automaton)
+        })
+        .unwrap();
     let mut calls = 0;
     let mut oracle = Oracle {
         probe: |_: &[usize]| {

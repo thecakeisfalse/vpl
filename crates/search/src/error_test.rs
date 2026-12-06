@@ -24,7 +24,10 @@ fn public_errors_are_send_sync_and_preserve_model_causes() {
     assert_send_sync::<Error>();
 
     let error = Error::from(
-        model::Model::rejecting(&kernel::ExactKernel, 1)
+        model::LinearTreeAutomaton::rejecting(&kernel::ExactKernel, 1)
+            .and_then(|automaton| {
+                model::Model::from_automaton(vec![kernel::Role::Internal; 1], automaton)
+            })
             .unwrap()
             .accepts_indices(&[1])
             .unwrap_err(),

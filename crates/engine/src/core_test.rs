@@ -186,13 +186,12 @@ fn a_selected_tree_factory_is_used_by_the_public_vpa_learner() {
     }
 
     impl<'k, K: kernel::Kernel + 'k> engine::VpaTreeLearning<'k, K> for RecordingFactory {
-        fn constant(
+        fn rejecting(
             &self,
             kernel: &'k K,
             alphabet: usize,
-            accepted: bool,
         ) -> Result<Self::Automaton, engine::InferenceError> {
-            model::LinearTreeAutomaton::constant(kernel, alphabet, accepted)
+            model::LinearTreeAutomaton::rejecting(kernel, alphabet)
                 .map_err(engine::InferenceError::from)
         }
     }
@@ -456,13 +455,12 @@ mod explicit_tree_output {
     }
 
     impl<'k, K: kernel::Kernel + 'k> VpaTreeLearning<'k, K> for ExplicitFactory {
-        fn constant(
+        fn rejecting(
             &self,
             kernel: &'k K,
             alphabet_size: usize,
-            accepted: bool,
         ) -> Result<ExplicitAutomaton, engine::InferenceError> {
-            let linear = LinearTreeAutomaton::constant(kernel, alphabet_size, accepted)?;
+            let linear = LinearTreeAutomaton::rejecting(kernel, alphabet_size)?;
 
             ExplicitAutomaton::from_linear(&linear).map_err(engine::InferenceError::from)
         }
@@ -511,17 +509,17 @@ mod explicit_tree_output {
     }
 
     #[test]
-    fn constant_automata_use_the_selected_representation() -> Result<(), engine::InferenceError> {
+    fn rejecting_automata_use_the_selected_representation() -> Result<(), engine::InferenceError> {
         let kernel = kernel::ExactKernel;
 
-        for (alphabet, accepted) in [(0, true), (0, false), (1, true), (1, false)] {
-            let explicit = ExplicitFactory.constant(&kernel, alphabet, accepted)?;
+        for alphabet in [0, 1, 96] {
+            let explicit = ExplicitFactory.rejecting(&kernel, alphabet)?;
             let model = VpaHypothesis::from_automaton(vec![Role::Internal; alphabet], explicit)?;
 
-            assert_eq!(model.accepts_indices(&[])?, accepted);
+            assert!(!model.accepts_indices(&[])?);
 
             if alphabet > 0 {
-                assert_eq!(model.accepts_indices(&[0, 0])?, accepted);
+                assert!(!model.accepts_indices(&[0, 0])?);
             }
         }
 

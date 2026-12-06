@@ -44,11 +44,6 @@ impl LinearTreeLearner {
         self.basis.rank()
     }
 
-    /// Per-sort observation dimensions.
-    pub fn dimensions(&self) -> impl Iterator<Item = usize> + '_ {
-        self.basis.dimensions()
-    }
-
     /// Replay every grid in sort/representative/context order and verify invertibility.
     /// A resumed worker always repeats this operation, including cached queries.
     ///
@@ -218,6 +213,7 @@ impl LinearTreeLearner {
             basis: block_diagonal(grids)?,
             roots,
             components: self
+                .basis
                 .dimensions()
                 .enumerate()
                 .filter(|&(_, n)| n != 0)
@@ -256,13 +252,8 @@ impl<'k, K: Kernel + 'k> TreeLearnerFactory<'k, K> for LinearTreeFactory {
 }
 
 impl<'k, K: Kernel + 'k> VpaTreeLearning<'k, K> for LinearTreeFactory {
-    fn constant(
-        &self,
-        kernel: &'k K,
-        alphabet_size: usize,
-        accepted: bool,
-    ) -> Result<Self::Automaton> {
-        LinearTreeAutomaton::constant(kernel, alphabet_size, accepted).map_err(Error::from)
+    fn rejecting(&self, kernel: &'k K, alphabet_size: usize) -> Result<Self::Automaton> {
+        LinearTreeAutomaton::rejecting(kernel, alphabet_size).map_err(Error::from)
     }
 
     fn recovery_adapter(&self) -> Option<RecoveryAdapter<'k, K, Self::Automaton>> {

@@ -260,7 +260,7 @@ fn borrowed_kernel_is_used_for_audits_and_later_model_prediction() {
     assert!(result.model_validation_error().is_none());
     assert!(result.stats().mq <= cfg.mq);
 
-    let serialized: serde_json::Value = serde_json::from_str(&model.to_json()).unwrap();
+    let serialized: serde_json::Value = serde_json::to_value(model).unwrap();
 
     assert!(serialized.get("kernel").is_none());
 }

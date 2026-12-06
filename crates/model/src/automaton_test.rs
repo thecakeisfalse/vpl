@@ -192,7 +192,8 @@ fn complete_export_obeys_state_and_transition_limits() -> ModelResult<()> {
         Err(Error::Export(ExportError::TransitionLimit { .. }))
     ));
 
-    let zero = Model::rejecting(&kernel::ExactKernel, 2)?;
+    let zero = crate::LinearTreeAutomaton::rejecting(&kernel::ExactKernel, 2)
+        .and_then(|automaton| Model::from_automaton(vec![kernel::Role::Internal; 2], automaton))?;
     let empty = Vpa::from_model(
         &zero,
         ExportLimits {
@@ -219,7 +220,8 @@ fn complete_export_obeys_state_and_transition_limits() -> ModelResult<()> {
 
 #[test]
 fn exported_simulator_checks_indices_even_after_a_rejecting_prefix() -> ModelResult<()> {
-    let model = Model::rejecting(&kernel::ExactKernel, 2)?;
+    let model = crate::LinearTreeAutomaton::rejecting(&kernel::ExactKernel, 2)
+        .and_then(|automaton| Model::from_automaton(vec![kernel::Role::Internal; 2], automaton))?;
     let vpa = Vpa::from_model(&model, ExportLimits::default())?;
 
     assert!(matches!(

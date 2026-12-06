@@ -597,18 +597,6 @@ impl<'k, K: Kernel> Database<'k, K> {
         &self.selection(theta, domain, None).dimensions
     }
 
-    /// Compute the strongest applicable witnessed dimension for each sort.
-    /// Retains only the last role/domain selection; scanning candidates does not retain history.
-    ///
-    /// # Panics
-    /// The role vector must match the database alphabet size.
-    pub fn dimensions(&mut self, theta: &[Role], domain: TermDomain) -> Vec<usize> {
-        self.best(theta, domain)
-            .iter()
-            .map(|b| b.map_or(0, |selection| selection.minimum))
-            .collect()
-    }
-
     /// Check whether certified dimensions exceed the requested total rank.
     ///
     /// # Panics

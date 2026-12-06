@@ -27,18 +27,22 @@ pub struct ModelData {
 /// A borrowed implementation keeps its mathematical backend alive through its type.
 ///
 /// ```compile_fail
-/// use kernel::ExactKernel;
-/// use model::Model;
+/// use kernel::{ExactKernel, Role};
+/// use model::{LinearTreeAutomaton, Model};
 ///
-/// let model;
+/// fn escaped_kernel() -> model::Result<()> {
+///     let model;
 ///
-/// {
-///     let kernel = ExactKernel;
+///     {
+///         let kernel = ExactKernel;
+///         let automaton = LinearTreeAutomaton::rejecting(&kernel, 1)?;
 ///
-///     model = Model::rejecting(&kernel, 1).expect("one-symbol empty model is valid");
+///         model = Model::from_automaton(vec![Role::Internal], automaton)?;
+///     }
+///
+///     assert!(!model.accepts_indices(&[])?);
+///     Ok(())
 /// }
-///
-/// assert!(!model.accepts_indices(&[]).expect("empty word is in the alphabet"));
 /// ```
 #[derive(Debug, serde::Serialize)]
 #[serde(bound(serialize = "A: serde::Serialize"))]
@@ -66,14 +70,6 @@ impl<'k, K: Kernel> VpaHypothesis<LinearTreeAutomaton<'k, K>> {
                 final_vector,
             },
         )?;
-
-        Ok(Self { roles, automaton })
-    }
-
-    /// Construct the empty language using the supplied mathematical implementation.
-    pub fn rejecting(kernel: &'k K, alphabet_size: usize) -> Result<Self> {
-        let automaton = LinearTreeAutomaton::constant(kernel, alphabet_size, false)?;
-        let roles = vec![Role::Internal; alphabet_size];
 
         Ok(Self { roles, automaton })
     }
@@ -165,13 +161,6 @@ impl<A: crate::TreeAutomaton> VpaHypothesis<A> {
     /// Inferred roles in the caller's original alphabet order.
     pub fn roles(&self) -> &[Role] {
         &self.roles
-    }
-}
-
-impl<K: Kernel> VpaHypothesis<LinearTreeAutomaton<'_, K>> {
-    /// Serialize the model data as JSON.
-    pub fn to_json(&self) -> String {
-        serde_json::to_string(self).expect("model fields are serializable")
     }
 }
 

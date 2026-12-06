@@ -204,7 +204,7 @@ fn scanning_role_assignments_retains_only_the_current_selection() {
     let mut roles = vec![Role::Internal; 8];
 
     loop {
-        let dimensions = database.dimensions(&roles, TermDomain::General);
+        let dimensions = required_dimensions(&mut database, &roles, TermDomain::General);
 
         assert_eq!(dimensions, vec![0; 18]);
         assert!(database.cache.as_ref().is_some_and(|selection| {
@@ -231,13 +231,16 @@ fn replacing_cached_roles_or_domain_preserves_certified_verdicts() -> Result<()>
 
             reference.add_seed(&mut arena, &[0], &raw, 4)?;
 
-            let expected = reference.dimensions(&[role], domain);
-            let actual = database.dimensions(&[role], domain);
+            let expected = required_dimensions(&mut reference, &[role], domain);
+            let actual = required_dimensions(&mut database, &[role], domain);
             let checks = database.checks;
             let hits = database.cache_hits;
 
             assert_eq!(actual, expected);
-            assert_eq!(database.dimensions(&[role], domain), expected);
+            assert_eq!(
+                required_dimensions(&mut database, &[role], domain),
+                expected
+            );
             assert_eq!(database.checks, checks);
             assert_eq!(database.cache_hits, hits + 1);
 
@@ -260,7 +263,7 @@ fn committing_a_certificate_invalidates_the_current_selection() -> Result<()> {
     let raw = [(vec![0], true)].into_iter().collect();
 
     assert_eq!(
-        database.dimensions(&[Role::Internal], TermDomain::General),
+        required_dimensions(&mut database, &[Role::Internal], TermDomain::General),
         vec![0; 4]
     );
 
@@ -282,7 +285,7 @@ fn shared_guards_are_evaluated_once_per_role_selection() -> Result<()> {
     }
 
     assert_eq!(
-        database.dimensions(&[Role::Call], TermDomain::WellMatched),
+        required_dimensions(&mut database, &[Role::Call], TermDomain::WellMatched),
         vec![0; 4]
     );
     assert_eq!(database.checks, 1);
@@ -345,14 +348,14 @@ fn adding_a_new_guard_invalidates_prepared_condition_indices() -> Result<()> {
     database.add_seed(&mut arena, &[0], &raw, 4)?;
 
     assert_eq!(
-        database.dimensions(&roles, TermDomain::WellMatched),
+        required_dimensions(&mut database, &roles, TermDomain::WellMatched),
         vec![0; 6]
     );
 
     database.add_seed(&mut arena, &[1], &raw, 4)?;
 
     assert_eq!(
-        database.dimensions(&roles, TermDomain::WellMatched),
+        required_dimensions(&mut database, &roles, TermDomain::WellMatched),
         vec![1, 1, 0, 0, 0, 0]
     );
     Ok(())
@@ -450,7 +453,7 @@ fn rank_rejection_stops_work_and_resumes_without_losing_witnesses() -> Result<()
         }
 
         assert_eq!(
-            database.dimensions(&[Role::Internal], TermDomain::General),
+            required_dimensions(&mut database, &[Role::Internal], TermDomain::General),
             vec![3, 1, 0, 0]
         );
 
@@ -470,4 +473,16 @@ fn rank_rejection_stops_work_and_resumes_without_losing_witnesses() -> Result<()
     }
 
     Ok(())
+}
+
+fn required_dimensions<K: Kernel>(
+    database: &mut Database<'_, K>,
+    roles: &[Role],
+    domain: TermDomain,
+) -> Vec<usize> {
+    database
+        .best(roles, domain)
+        .iter()
+        .map(|selected| selected.map_or(0, |entry| entry.minimum))
+        .collect()
 }

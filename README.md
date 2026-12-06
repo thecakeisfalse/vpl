@@ -518,7 +518,7 @@ println!("{text}");
 Для собственного формата доступны `roles()` и `automaton()`. Линейное представление
 также предоставляет `dimensions()`, `tables()`, `final_vector()`.
 `Vpa::from_model(model, ExportLimits)` разворачивает его в обычные состояния и переходы.
-Сериализация линейного представления остаётся доступна через `to_json()`.
+Сериализация линейного представления остаётся доступна через `serde_json::to_string(model)`.
 Готовый VPA передаётся в `DotPrinter::print_vpa(&automaton, &alphabet)`;
 Модель не зависит от renderer или конвертера. Экспорт принадлежит
 `Vpa::from_model`, форматирование — выбранному `ModelPrinter`.

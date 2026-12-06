@@ -1,5 +1,6 @@
 use super::*;
 use crate::session::Shared;
+use crate::session::population::Published;
 use kernel::Role;
 use kernel::count_constraints::CountConstraints;
 use std::time::Duration;

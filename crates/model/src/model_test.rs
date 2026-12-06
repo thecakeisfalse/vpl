@@ -47,11 +47,18 @@ fn constructor_rejects_bad_counts_shapes_and_high_bits() {
     data.dimensions[0] = 63;
     data.dimensions[1] = 1;
     assert!(Model::new(&kernel::ExactKernel, data).is_err());
-    assert!(Model::rejecting(&kernel::ExactKernel, usize::MAX).is_err());
+    assert!(
+        crate::LinearTreeAutomaton::rejecting(&kernel::ExactKernel, usize::MAX)
+            .and_then(|automaton| Model::from_automaton(
+                vec![kernel::Role::Internal; usize::MAX],
+                automaton
+            ))
+            .is_err()
+    );
 }
 
-fn universal() -> ModelResult<Model<'static, kernel::ExactKernel>> {
-    let mut data = rejecting_data(1);
+fn universal(alphabet_size: usize) -> ModelResult<Model<'static, kernel::ExactKernel>> {
+    let mut data = rejecting_data(alphabet_size);
 
     data.dimensions[0] = 1;
     data.dimensions[1] = 1;
@@ -66,7 +73,7 @@ fn universal() -> ModelResult<Model<'static, kernel::ExactKernel>> {
 
 #[test]
 fn prediction_validates_alphabet_and_indices() -> ModelResult<()> {
-    let model = universal()?;
+    let model = universal(1)?;
     let alphabet = Alphabet::new(['a'])?;
 
     assert_eq!(model.rank(), 2);
@@ -84,7 +91,7 @@ fn prediction_validates_alphabet_and_indices() -> ModelResult<()> {
 
 #[test]
 fn operation_evaluation_rejects_unknown_operations_and_invalid_operands() -> ModelResult<()> {
-    let model = universal()?;
+    let model = universal(1)?;
 
     assert_eq!(
         model.evaluate(
@@ -128,9 +135,10 @@ fn operation_evaluation_rejects_unknown_operations_and_invalid_operands() -> Mod
 
 #[test]
 fn model_operations_serialize_as_data() -> ModelResult<()> {
-    let model = Model::rejecting(&kernel::ExactKernel, 2)?;
+    let model = crate::LinearTreeAutomaton::rejecting(&kernel::ExactKernel, 2)
+        .and_then(|automaton| Model::from_automaton(vec![kernel::Role::Internal; 2], automaton))?;
     let parsed: serde_json::Value =
-        serde_json::from_str(&model.to_json()).expect("model JSON is valid");
+        serde_json::to_value(&model).expect("model data is serializable");
 
     assert_eq!(parsed["rank"], 0);
     assert_eq!(parsed["roles"], serde_json::json!(["Internal", "Internal"]));
@@ -217,10 +225,16 @@ fn large_alphabet_models_preserve_internal_and_nested_high_index_symbols() -> Mo
         assert_eq!(vpa.accepts_indices(&word)?, expected, "word {word:?}");
     }
 
-    let accepted = crate::LinearTreeAutomaton::constant(&kernel::ExactKernel, 96, true)?;
-    let universal = crate::VpaHypothesis::from_automaton(vec![Role::Internal; 96], accepted)?;
+    let universal = universal(96)?;
 
     assert!(universal.accepts_indices(&[95, 64, 70])?);
-    assert!(!Model::rejecting(&kernel::ExactKernel, 96)?.accepts_indices(&[95])?);
+    assert!(
+        !crate::LinearTreeAutomaton::rejecting(&kernel::ExactKernel, 96)
+            .and_then(|automaton| Model::from_automaton(
+                vec![kernel::Role::Internal; 96],
+                automaton
+            ))?
+            .accepts_indices(&[95])?
+    );
     Ok(())
 }

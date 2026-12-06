@@ -174,13 +174,8 @@ pub type RecoveryAdapter<'k, K, A> =
 pub trait VpaTreeLearning<'k, K: Kernel + 'k>:
     TreeLearnerFactory<'k, K, Snapshot = Basis, Certificate = RankCertificate>
 {
-    /// Construct a constant language using the all-internal visibility map.
-    fn constant(
-        &self,
-        kernel: &'k K,
-        alphabet_size: usize,
-        accepted: bool,
-    ) -> Result<Self::Automaton>;
+    /// Construct the empty language using the all-internal visibility map.
+    fn rejecting(&self, kernel: &'k K, alphabet_size: usize) -> Result<Self::Automaton>;
 
     /// Enable the optional linear recovery path through an explicit representation adapter.
     fn recovery_adapter(&self) -> Option<RecoveryAdapter<'k, K, Self::Automaton>> {

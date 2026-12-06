@@ -7,7 +7,11 @@ use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 fn model(accept: bool) -> Rc<Model<'static, kernel::ExactKernel>> {
     if !accept {
         return Rc::new(
-            Model::rejecting(&kernel::ExactKernel, 1).expect("valid rejecting fixture"),
+            model::LinearTreeAutomaton::rejecting(&kernel::ExactKernel, 1)
+                .and_then(|automaton| {
+                    model::Model::from_automaton(vec![kernel::Role::Internal; 1], automaton)
+                })
+                .expect("valid rejecting fixture"),
         );
     }
 

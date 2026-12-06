@@ -258,7 +258,7 @@ fn snapshots_replay_grids_and_interruption_does_not_change_the_retained_basis() 
     assert!(run(snapshot.fit(&source)).is_err());
     assert_eq!(snapshot.rank(), retained.rank());
     assert_eq!(
-        snapshot.dimensions().collect::<Vec<_>>(),
+        snapshot.snapshot().dimensions().collect::<Vec<_>>(),
         retained.dimensions().collect::<Vec<_>>()
     );
     assert_eq!(snapshot.basis.roles(), retained.roles());
@@ -400,7 +400,7 @@ fn prepared_component_inverses_are_reused_without_changing_query_order() {
     run(basis.prepare(&source)).unwrap();
     source.take_trace();
 
-    let dimensions = basis.dimensions().collect::<Vec<_>>();
+    let dimensions = basis.snapshot().dimensions().collect::<Vec<_>>();
 
     assert_eq!(*kernel.inverse_sizes.borrow(), dimensions);
 

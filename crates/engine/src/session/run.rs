@@ -13,7 +13,7 @@ use crate::session::bootstrap::SeedReport;
 
 use crate::session::admission::{Admission, Step};
 use crate::session::bootstrap::{search_bootstrap, seed_bootstrap};
-use crate::session::population::{Published, Slot, Workers};
+use crate::session::population::{Slot, Workers};
 use crate::session::recovery::Recovery;
 use crate::session::scheduling::{
     RefitScheduler, conditional_reserve, next_ceiling, recovery_slot_ceiling,
@@ -371,66 +371,6 @@ pub(crate) fn learn_recovery_with<
         .then(|| AdaptiveSource::new(alphabet, &rt));
 
     let mut branches: Vec<Branch<K::Constraints>> = vec![];
-
-    if alphabet == 0 && positive.is_some() {
-        if rt.borrow().limits.rank < 2 {
-            stop = Some(InferenceLimit::RankLimit.into());
-        } else {
-            let candidate = tree_learning
-                .constant(rt.borrow().kernel, 0, true)
-                .and_then(|automaton| TreeHypothesis::from_automaton(Vec::new(), automaton, 2));
-
-            match candidate {
-                Ok(h) => {
-                    let x = rt.borrow_mut().arena.encode(&[], &[]);
-
-                    match x {
-                        Ok(x) => {
-                            let context = rt
-                                .borrow_mut()
-                                .arena
-                                .add(Op::Finish { module: 0 }, &[TermId::HOLE]);
-
-                            match context {
-                                Ok(e) => {
-                                    rt.borrow_mut().slots.push(Slot {
-                                        branch: 0,
-                                        basis: Basis::from_components(
-                                            vec![],
-                                            TermDomain::General,
-                                            vec![vec![TermId::EMPTY], vec![x]],
-                                            vec![vec![e], vec![TermId::HOLE]],
-                                        ),
-                                        disabled: false,
-                                        published: Some(Published {
-                                            hyp: Rc::new(h),
-                                            revision: 1,
-                                            level: 0,
-                                        }),
-                                        refutation: None,
-                                        revision: 1,
-                                        stop: None,
-                                    });
-                                }
-                                Err(e) => stop = Some(e.into()),
-                            }
-                        }
-                        Err(e) => stop = Some(e.into()),
-                    }
-
-                    if stop.is_none() {
-                        stop = Some(StopReason::FiniteEmptyAlphabet.into());
-                    }
-                }
-                Err(error) => {
-                    fatal = true;
-                    stop = Some(RunError::from(error).into());
-                }
-            }
-        }
-
-        positive = None;
-    }
 
     if let Some(seed) = positive.as_ref() {
         let created = {
@@ -1151,7 +1091,7 @@ pub(crate) fn learn_recovery_with<
         (Some(p.hyp.as_ref().clone()), p.level)
     } else if r.zero {
         let empty = tree_learning
-            .constant(r.kernel, alphabet, false)
+            .rejecting(r.kernel, alphabet)
             .and_then(|automaton| {
                 TreeHypothesis::from_automaton(vec![Role::Internal; alphabet], automaton, 0)
             });

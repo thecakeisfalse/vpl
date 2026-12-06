@@ -102,29 +102,23 @@ impl<'k, K: Kernel> LinearTreeAutomaton<'k, K> {
         Ok(Self { kernel, rank, data })
     }
 
-    /// Construct a constant language with all symbols interpreted as internal.
+    /// Construct the empty language with all symbols interpreted as internal.
     ///
     /// # Errors
     /// Rejects an alphabet whose sort layout overflows `usize`.
-    pub fn constant(kernel: &'k K, alphabet_size: usize, accepted: bool) -> ModelResult<Self> {
+    pub fn rejecting(kernel: &'k K, alphabet_size: usize) -> ModelResult<Self> {
         let sorts = sort_count(alphabet_size).ok_or(Error::InvalidModel {
             reason: "sort count overflows usize",
         })?;
         let roles = vec![Role::Internal; alphabet_size];
-        let mut dimensions = vec![0; sorts];
-
-        dimensions[0] = usize::from(accepted);
-        dimensions[1] = usize::from(accepted);
+        let dimensions = vec![0; sorts];
 
         let tables = signature(&roles)
             .into_iter()
             .map(|operation| {
-                let rows = if operation.arity() == 0 || accepted {
-                    1
-                } else {
-                    0
-                };
-                (operation, vec![u64::from(accepted); rows])
+                let rows = usize::from(operation.arity() == 0);
+
+                (operation, vec![0; rows])
             })
             .collect();
 
@@ -134,7 +128,7 @@ impl<'k, K: Kernel> LinearTreeAutomaton<'k, K> {
             LinearTreeData {
                 dimensions,
                 tables,
-                final_vector: u64::from(accepted),
+                final_vector: 0,
             },
         )
     }

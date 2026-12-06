@@ -128,12 +128,7 @@ pub(crate) fn search_bootstrap<'k, K: Kernel, A: TreeAutomaton + 'k>(
                 })?;
 
             if !active {
-                return Err(if alphabet == 0 {
-                    StopReason::FiniteEmptyAlphabet
-                } else {
-                    StopReason::BootstrapExhausted
-                }
-                .into());
+                return Err(StopReason::BootstrapExhausted.into());
             }
 
             charge(rt)?;

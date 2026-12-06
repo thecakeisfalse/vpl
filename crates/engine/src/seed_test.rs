@@ -1,5 +1,4 @@
 use crate::config::Limits;
-use crate::{StopReason, Termination};
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
 fn limits(mq: usize) -> Limits {
@@ -129,47 +128,23 @@ fn seed_mode_duplicates_share_real_cache() {
 }
 
 #[test]
-fn seed_mode_epsilon_seed_for_empty_alphabet() {
-    let r = crate::fixtures::learn_recovery(
-        0,
-        |w| {
-            assert!(w.is_empty());
-            true
-        },
-        limits(4),
-        false,
-        &[vec![]],
-    );
+fn empty_alphabet_is_rejected_before_any_membership_call() {
+    for seeds in [Vec::new(), vec![Vec::new()]] {
+        let result = crate::fixtures::learner().learn_indices(
+            0,
+            |_| panic!("empty alphabet must fail before membership"),
+            &seeds,
+            &crate::fixtures::tiny_config(),
+        );
 
-    assert_eq!(r.report.seeds.bootstrap_mq, 1);
-    assert_eq!(r.report.seeds.cached_seed_labels, 1);
-    assert!(r.hyp.unwrap().accepts(&[]));
-}
-
-#[test]
-fn seed_mode_empty_list_queries_epsilon_and_uses_cold_bootstrap() {
-    let queries = Rc::new(RefCell::new(Vec::new()));
-    let seen = queries.clone();
-
-    let result = crate::fixtures::learn_recovery(
-        0,
-        move |word| {
-            seen.borrow_mut().push(word.to_vec());
-            true
-        },
-        limits(4),
-        false,
-        &[],
-    );
-
-    assert!(result.report.seeds.empty_list_fallback);
-    assert_eq!(*queries.borrow(), vec![Vec::<usize>::new()]);
-    assert_eq!(result.report.stats.mq, 1);
-    assert!(matches!(
-        result.report.stop,
-        Termination::Stopped(StopReason::FiniteEmptyAlphabet)
-    ));
-    assert!(result.hyp.unwrap().accepts(&[]));
+        assert!(matches!(
+            result,
+            Err(crate::Error::InvalidLearningConfig {
+                field: "alphabet_size",
+                ..
+            })
+        ));
+    }
 }
 
 #[test]

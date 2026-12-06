@@ -74,9 +74,6 @@ pub enum StopReason {
     /// Deadline.
     #[error("deadline")]
     Deadline,
-    /// Finite empty alphabet.
-    #[error("finite_empty_alphabet")]
-    FiniteEmptyAlphabet,
     /// Kernel unavailable.
     #[error("kernel_unavailable")]
     KernelUnavailable,

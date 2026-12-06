@@ -101,7 +101,10 @@ pub(crate) fn learn_recovery<'a>(
 pub(crate) fn rejecting(
     alphabet_size: usize,
 ) -> inference::hypothesis::Hyp<'static, kernel::ExactKernel> {
-    let model = model::Model::rejecting(&kernel::ExactKernel, alphabet_size)
+    let model = model::LinearTreeAutomaton::rejecting(&kernel::ExactKernel, alphabet_size)
+        .and_then(|automaton| {
+            model::Model::from_automaton(vec![kernel::Role::Internal; alphabet_size], automaton)
+        })
         .expect("fixture alphabets have a representable model signature");
 
     inference::hypothesis::Hyp::from_model(model, 0)
