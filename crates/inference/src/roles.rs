@@ -1,6 +1,117 @@
 //! Solver-independent visibility-role constraints and solving contract.
 
 use kernel::Role;
+use std::cmp::Ordering;
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum RowTerms {
+    Narrow(Box<[(usize, i64)]>),
+    Wide(Box<[(usize, i128)]>),
+}
+
+/// A linear constraint over role deltas, storing only nonzero coefficients.
+/// Ordering compares the dense coefficient sequence, including zero columns.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RoleRow {
+    width: usize,
+    terms: RowTerms,
+}
+
+impl RoleRow {
+    /// Consume dense coefficients while retaining their original alphabet width.
+    pub fn new(coefficients: Vec<i128>) -> Self {
+        let width = coefficients.len();
+        let narrow = coefficients
+            .iter()
+            .try_fold(0u128, |total, coefficient| {
+                total.checked_add(coefficient.unsigned_abs())
+            })
+            .is_some_and(|total| total <= i64::MAX as u128);
+        let entries = coefficients
+            .into_iter()
+            .enumerate()
+            .filter(|&(_, coefficient)| coefficient != 0);
+
+        let terms = if narrow {
+            RowTerms::Narrow(
+                entries
+                    .map(|(symbol, coefficient)| (symbol, coefficient as i64))
+                    .collect::<Vec<_>>()
+                    .into_boxed_slice(),
+            )
+        } else {
+            RowTerms::Wide(entries.collect::<Vec<_>>().into_boxed_slice())
+        };
+
+        Self { width, terms }
+    }
+
+    /// Return the original number of alphabet columns, including zero coefficients.
+    pub fn width(&self) -> usize {
+        self.width
+    }
+
+    /// Iterate nonzero symbol/coefficient pairs in ascending symbol order.
+    pub fn terms(&self) -> impl Iterator<Item = (usize, i128)> + '_ {
+        let (narrow, wide) = match &self.terms {
+            RowTerms::Narrow(terms) => (terms.as_ref(), &[][..]),
+            RowTerms::Wide(terms) => (&[][..], terms.as_ref()),
+        };
+
+        narrow
+            .iter()
+            .map(|&(symbol, coefficient)| (symbol, i128::from(coefficient)))
+            .chain(wide.iter().copied())
+    }
+
+    fn holds(&self, roles: &[Role]) -> bool {
+        match &self.terms {
+            RowTerms::Narrow(terms) => {
+                terms
+                    .iter()
+                    .map(|&(symbol, coefficient)| coefficient * (roles[symbol].delta() as i64))
+                    .sum::<i64>()
+                    <= 0
+            }
+            RowTerms::Wide(terms) => {
+                terms
+                    .iter()
+                    .map(|&(symbol, coefficient)| coefficient * roles[symbol].delta())
+                    .sum::<i128>()
+                    <= 0
+            }
+        }
+    }
+
+    pub(crate) fn payload_bytes(&self) -> usize {
+        match &self.terms {
+            RowTerms::Narrow(terms) => std::mem::size_of_val(terms.as_ref()),
+            RowTerms::Wide(terms) => std::mem::size_of_val(terms.as_ref()),
+        }
+    }
+
+    fn coefficients(&self) -> impl Iterator<Item = i128> + '_ {
+        let mut terms = self.terms().peekable();
+
+        (0..self.width).map(move |symbol| {
+            terms
+                .next_if(|&(column, _)| column == symbol)
+                .map_or(0, |(_, coefficient)| coefficient)
+        })
+    }
+}
+
+impl Ord for RoleRow {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.coefficients().cmp(other.coefficients())
+    }
+}
+
+impl PartialOrd for RoleRow {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
 
 /// A conditional dimension bound applies when its visibility guard holds.
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
@@ -9,7 +120,7 @@ pub struct RoleGuard {
     pub call: Option<usize>,
     /// Each row requires `sum(row[i] * delta(role[i])) <= 0`.
     /// Delta is 0 for internal, +1 for call, and -1 for return.
-    pub rows: Vec<Vec<i128>>,
+    pub rows: Vec<RoleRow>,
     /// A disabled guard is always false.
     pub disabled: bool,
 }
@@ -18,13 +129,7 @@ impl RoleGuard {
     pub(crate) fn holds(&self, roles: &[Role]) -> bool {
         !self.disabled
             && self.call.is_none_or(|c| roles[c] == Role::Call)
-            && self.rows.iter().all(|row| {
-                row.iter()
-                    .zip(roles)
-                    .map(|(&x, &role)| x * role.delta())
-                    .sum::<i128>()
-                    <= 0
-            })
+            && self.rows.iter().all(|row| row.holds(roles))
     }
 }
 
@@ -37,44 +142,6 @@ pub struct RoleBound {
     pub minimum: usize,
     /// Visibility condition for this bound.
     pub guard: RoleGuard,
-}
-
-pub(crate) struct GuardedDimension<'a> {
-    pub sort: usize,
-    pub minimum: usize,
-    pub guard: &'a RoleGuard,
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct SelectedDimension {
-    pub witness: usize,
-    pub minimum: usize,
-}
-
-pub(crate) fn select_dimensions<'a>(
-    sorts: usize,
-    roles: &[Role],
-    bounds: impl IntoIterator<Item = GuardedDimension<'a>>,
-    mut checked: impl FnMut(),
-) -> Vec<Option<SelectedDimension>> {
-    let mut selected: Vec<Option<SelectedDimension>> = vec![None; sorts];
-
-    for (witness, bound) in bounds.into_iter().enumerate() {
-        if selected[bound.sort].is_some_and(|old| old.minimum >= bound.minimum) {
-            continue;
-        }
-
-        checked();
-
-        if bound.guard.holds(roles) {
-            selected[bound.sort] = Some(SelectedDimension {
-                witness,
-                minimum: bound.minimum,
-            });
-        }
-    }
-
-    selected
 }
 
 pub(crate) fn within_rank(dimensions: impl IntoIterator<Item = usize>, rank: usize) -> bool {
@@ -138,18 +205,18 @@ impl RoleProblem<'_> {
             }
 
             for (row_index, row) in bound.guard.rows.iter().enumerate() {
-                if row.len() != self.alphabet_size {
+                if row.width() != self.alphabet_size {
                     return Err(SolverError::RowLength {
                         bound: bound_index,
                         row: row_index,
                         expected: self.alphabet_size,
-                        actual: row.len(),
+                        actual: row.width(),
                     });
                 }
 
-                let magnitude = row
-                    .iter()
-                    .try_fold(0u128, |n, x| n.checked_add(x.unsigned_abs()));
+                let magnitude = row.terms().try_fold(0u128, |n, (_, coefficient)| {
+                    n.checked_add(coefficient.unsigned_abs())
+                });
 
                 if magnitude.is_none_or(|n| n > i128::MAX as u128) {
                     return Err(SolverError::CoefficientMagnitude {
@@ -174,23 +241,15 @@ impl RoleProblem<'_> {
 
         let sorts = model::sort_count(self.alphabet_size)
             .expect("a validated role problem has a representable sort layout");
-        let dimensions = select_dimensions(
-            sorts,
-            roles,
-            self.bounds.iter().map(|bound| GuardedDimension {
-                sort: bound.sort,
-                minimum: bound.minimum,
-                guard: &bound.guard,
-            }),
-            || {},
-        );
+        let mut dimensions = vec![0; sorts];
 
-        within_rank(
-            dimensions
-                .into_iter()
-                .map(|bound| bound.map_or(0, |b| b.minimum)),
-            self.rank_limit,
-        )
+        for bound in self.bounds {
+            if dimensions[bound.sort] < bound.minimum && bound.guard.holds(roles) {
+                dimensions[bound.sort] = bound.minimum;
+            }
+        }
+
+        within_rank(dimensions, self.rank_limit)
     }
 }
 

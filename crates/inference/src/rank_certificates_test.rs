@@ -1,8 +1,29 @@
 use super::*;
-use crate::error::Error;
+use crate::{error::Error, roles::within_rank};
 
 fn database() -> Database<'static, kernel::ExactKernel> {
     Database::new(1, &kernel::ExactKernel)
+}
+
+fn prefix_certificate(arena: &mut Arena, order: usize) -> Result<RankCertificate> {
+    let roles = [Role::Internal];
+    let mut roots = Vec::new();
+
+    for length in 0..order {
+        roots.push(arena.encode_fragment(&vec![0; length], &roles, 0)?);
+    }
+
+    for &length in &[0, 2, 1][..order] {
+        roots.push(arena.raw_context(&[], &vec![0; length], &roles, 0)?);
+    }
+
+    Ok(RankCertificate {
+        order,
+        support: arena.support(&roots),
+        roots,
+        basis: (0..order).map(|row| 1u64 << row).collect(),
+        components: vec![(0, order)],
+    })
 }
 
 #[test]
@@ -247,5 +268,206 @@ fn committing_a_certificate_invalidates_the_current_selection() -> Result<()> {
 
     assert!(database.cache.is_none());
     assert!(database.excludes(&[Role::Internal], 0, TermDomain::General));
+    Ok(())
+}
+
+#[test]
+fn shared_guards_are_evaluated_once_per_role_selection() -> Result<()> {
+    let mut arena = Arena::new(100, 8);
+    let mut database = database();
+    let raw = [(vec![0], true)].into_iter().collect();
+
+    for _ in 0..16 {
+        database.add_seed(&mut arena, &[0], &raw, 4)?;
+    }
+
+    assert_eq!(
+        database.dimensions(&[Role::Call], TermDomain::WellMatched),
+        vec![0; 4]
+    );
+    assert_eq!(database.checks, 1);
+    Ok(())
+}
+
+#[test]
+fn prepared_selection_keeps_the_same_minima_and_original_witnesses() -> Result<()> {
+    let mut arena = Arena::new(100, 8);
+    let mut database = Database::new(2, &kernel::ExactKernel);
+    let raw = [(vec![0], true), (vec![1], true), (vec![0, 1], true)]
+        .into_iter()
+        .collect();
+
+    for word in [&[0][..], &[1], &[0, 1], &[0], &[1]] {
+        database.add_seed(&mut arena, word, &raw, 4)?;
+    }
+
+    for first in Role::ALL {
+        for second in Role::ALL {
+            for domain in [TermDomain::General, TermDomain::WellMatched] {
+                let roles = [first, second];
+                let mut expected = vec![None; 6];
+
+                for (witness, block) in database.blocks.iter().enumerate() {
+                    let guard = match domain {
+                        TermDomain::General => &block.g,
+                        TermDomain::WellMatched => &block.w,
+                    };
+                    let minimum = block.matrix.shape().0;
+
+                    if guard.holds(&roles)
+                        && expected[block.sort].is_none_or(|(_, old)| minimum > old)
+                    {
+                        expected[block.sort] = Some((witness, minimum));
+                    }
+                }
+
+                let actual: Vec<_> = database
+                    .best(&roles, domain)
+                    .iter()
+                    .map(|entry| entry.map(|bound| (bound.witness, bound.minimum)))
+                    .collect();
+
+                assert_eq!(actual, expected, "roles={roles:?}, domain={domain:?}");
+            }
+        }
+    }
+
+    Ok(())
+}
+
+#[test]
+fn adding_a_new_guard_invalidates_prepared_condition_indices() -> Result<()> {
+    let mut arena = Arena::new(100, 8);
+    let mut database = Database::new(2, &kernel::ExactKernel);
+    let raw = [(vec![0], true), (vec![1], true)].into_iter().collect();
+    let roles = [Role::Call, Role::Internal];
+
+    database.add_seed(&mut arena, &[0], &raw, 4)?;
+
+    assert_eq!(
+        database.dimensions(&roles, TermDomain::WellMatched),
+        vec![0; 6]
+    );
+
+    database.add_seed(&mut arena, &[1], &raw, 4)?;
+
+    assert_eq!(
+        database.dimensions(&roles, TermDomain::WellMatched),
+        vec![1, 1, 0, 0, 0, 0]
+    );
+    Ok(())
+}
+
+#[test]
+fn repeated_bounds_compile_to_one_entry_per_sort_and_condition() -> Result<()> {
+    let mut arena = Arena::new(100, 8);
+    let mut database = database();
+    let raw = [(vec![0], true)].into_iter().collect();
+
+    for _ in 0..16 {
+        database.add_seed(&mut arena, &[0], &raw, 4)?;
+    }
+
+    for domain in [TermDomain::General, TermDomain::WellMatched] {
+        let plan = SelectionPlan::new(&database.blocks, domain);
+
+        assert_eq!(plan.conditions, 1);
+        assert_eq!(plan.components.len(), 2);
+        assert_eq!(plan.components[0].bounds.len(), 1);
+        assert_eq!(plan.components[1].bounds.len(), 1);
+        assert_eq!(plan.components[0].bounds[0].witness, 0);
+        assert_eq!(plan.components[1].bounds[0].witness, 1);
+    }
+
+    Ok(())
+}
+
+#[test]
+fn strongest_equal_guard_keeps_its_original_paid_grid_witness() -> Result<()> {
+    let mut arena = Arena::new(200, 16);
+    let mut database = database();
+    let raw = (0usize..=4)
+        .map(|length| (vec![0; length], length.is_multiple_of(3)))
+        .collect();
+    let weak = prefix_certificate(&mut arena, 2)?;
+    let strong = prefix_certificate(&mut arena, 3)?;
+
+    for source in [&weak, &strong, &weak, &strong] {
+        database.add(&arena, source, &raw, 8)?;
+    }
+
+    let plan = SelectionPlan::new(&database.blocks, TermDomain::General);
+
+    assert_eq!(plan.components.len(), 1);
+    assert_eq!(plan.components[0].bounds.len(), 1);
+    assert_eq!(plan.components[0].bounds[0].witness, 1);
+
+    let best = database.best(&[Role::Internal], TermDomain::General)[0]
+        .expect("the paid identity minor supplies the root-prefix dimension");
+
+    assert_eq!(best.minimum, 3);
+    assert_eq!(best.witness, 1);
+
+    let transferred = database.initialize(
+        &mut arena,
+        Transfer {
+            roles: &[Role::Internal],
+            domain: TermDomain::General,
+            seed: &[],
+            dimension_limit: 4,
+            word_limit: 8,
+            paid: &raw,
+        },
+    )?;
+
+    assert_eq!(transferred.rows, 3);
+    Ok(())
+}
+
+#[test]
+fn rank_rejection_stops_work_and_resumes_without_losing_witnesses() -> Result<()> {
+    for resume_with_rank in [false, true] {
+        let mut arena = Arena::new(200, 16);
+        let mut database = database();
+        let raw = (0usize..=4)
+            .map(|length| (vec![0; length], length.is_multiple_of(3)))
+            .collect();
+
+        database.add_seed(&mut arena, &[], &raw, 8)?;
+
+        let strong = prefix_certificate(&mut arena, 3)?;
+
+        database.add(&arena, &strong, &raw, 8)?;
+
+        let before = database.checks;
+
+        assert!(database.excludes(&[Role::Internal], 2, TermDomain::General));
+        assert_eq!(database.checks - before, 1);
+
+        if resume_with_rank {
+            assert!(database.excludes(&[Role::Internal], 3, TermDomain::General));
+            assert!(!database.excludes(&[Role::Internal], 4, TermDomain::General));
+        }
+
+        assert_eq!(
+            database.dimensions(&[Role::Internal], TermDomain::General),
+            vec![3, 1, 0, 0]
+        );
+
+        let transferred = database.initialize(
+            &mut arena,
+            Transfer {
+                roles: &[Role::Internal],
+                domain: TermDomain::General,
+                seed: &[],
+                dimension_limit: 4,
+                word_limit: 8,
+                paid: &raw,
+            },
+        )?;
+
+        assert_eq!(transferred.rows, 3);
+    }
+
     Ok(())
 }

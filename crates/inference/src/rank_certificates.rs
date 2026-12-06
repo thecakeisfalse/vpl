@@ -3,16 +3,14 @@
 use crate::error::{Error, Failure, Limit};
 use crate::{
     Basis, Result, TermDomain,
-    roles::{
-        GuardedDimension, RoleBound, RoleGuard as Guard, SelectedDimension, select_dimensions,
-        within_rank,
-    },
+    roles::{RoleBound, RoleGuard as Guard, RoleRow},
     tree::{Arena, Op, TermId},
 };
 use gf2::Matrix;
 use kernel::{Kernel, MAX_DIMENSION, Role};
 use std::{
     cell::OnceCell,
+    cmp::Reverse,
     collections::{BTreeMap, BTreeSet},
     time::Instant,
 };
@@ -40,6 +38,15 @@ struct Block {
     matrix: Matrix,
     g: Guard,
     w: Guard,
+}
+
+impl Block {
+    fn guard(&self, domain: TermDomain) -> &Guard {
+        match domain {
+            TermDomain::General => &self.g,
+            TermDomain::WellMatched => &self.w,
+        }
+    }
 }
 
 fn row(kernel: &impl Kernel, out: &mut BTreeSet<Vec<i128>>, v: Vec<i128>) {
@@ -130,8 +137,135 @@ fn make_guard(
 
     Guard {
         call,
-        rows: rows.into_iter().collect(),
+        rows: rows.into_iter().map(RoleRow::new).collect(),
         disabled: false,
+    }
+}
+
+#[derive(Clone, Copy)]
+struct SelectedDimension {
+    witness: usize,
+    minimum: usize,
+}
+
+struct PlannedBound {
+    witness: usize,
+    condition: usize,
+    minimum: usize,
+}
+
+struct ComponentPlan {
+    sort: usize,
+    call: Option<usize>,
+    bounds: Vec<PlannedBound>,
+}
+
+struct SelectionPlan {
+    components: Vec<ComponentPlan>,
+    conditions: usize,
+}
+
+impl SelectionPlan {
+    fn new(blocks: &[Block], domain: TermDomain) -> Self {
+        let mut guards = BTreeMap::new();
+        let mut strongest = BTreeMap::new();
+
+        for (witness, block) in blocks.iter().enumerate() {
+            let guard = block.guard(domain);
+
+            if guard.disabled {
+                continue;
+            }
+
+            let next = guards.len();
+            let condition = *guards.entry(guard).or_insert(next);
+            let selected = strongest.entry((block.sort, condition)).or_insert(witness);
+
+            if block.matrix.shape().0 > blocks[*selected].matrix.shape().0 {
+                *selected = witness;
+            }
+        }
+
+        let mut components = BTreeMap::new();
+
+        for ((sort, condition), witness) in strongest {
+            let block = &blocks[witness];
+            let call = block.guard(domain).call;
+            let component = components.entry(sort).or_insert_with(|| ComponentPlan {
+                sort,
+                call,
+                bounds: Vec::new(),
+            });
+
+            if component.call != call {
+                component.call = None;
+            }
+
+            component.bounds.push(PlannedBound {
+                witness,
+                condition,
+                minimum: block.matrix.shape().0,
+            });
+        }
+
+        for component in components.values_mut() {
+            component
+                .bounds
+                .sort_unstable_by_key(|bound| (Reverse(bound.minimum), bound.witness));
+        }
+
+        Self {
+            components: components.into_values().collect(),
+            conditions: guards.len(),
+        }
+    }
+
+    fn advance(
+        &self,
+        blocks: &[Block],
+        output: &mut RoleSelection,
+        checks: &mut usize,
+        rank_limit: Option<usize>,
+    ) {
+        if rank_limit.is_some_and(|rank| output.exceeds(rank)) {
+            return;
+        }
+
+        while output.next_component < self.components.len() {
+            let component = &self.components[output.next_component];
+            output.next_component += 1;
+
+            if component
+                .call
+                .is_some_and(|symbol| output.roles[symbol] != Role::Call)
+            {
+                continue;
+            }
+
+            for bound in &component.bounds {
+                let holds = *output.evaluated[bound.condition].get_or_insert_with(|| {
+                    *checks += 1;
+                    blocks[bound.witness]
+                        .guard(output.domain)
+                        .holds(&output.roles)
+                });
+
+                if holds {
+                    output.dimensions[component.sort] = Some(SelectedDimension {
+                        witness: bound.witness,
+                        minimum: bound.minimum,
+                    });
+                    output.total = output
+                        .total
+                        .and_then(|total| total.checked_add(bound.minimum));
+                    break;
+                }
+            }
+
+            if rank_limit.is_some_and(|rank| output.exceeds(rank)) {
+                break;
+            }
+        }
     }
 }
 
@@ -139,6 +273,25 @@ struct RoleSelection {
     roles: Vec<Role>,
     domain: TermDomain,
     dimensions: Vec<Option<SelectedDimension>>,
+    evaluated: Vec<Option<bool>>,
+    next_component: usize,
+    total: Option<usize>,
+}
+
+impl RoleSelection {
+    fn reset(&mut self, roles: &[Role], domain: TermDomain, conditions: usize) {
+        self.roles.copy_from_slice(roles);
+        self.domain = domain;
+        self.evaluated.resize(conditions, None);
+        self.evaluated.fill(None);
+        self.dimensions.fill(None);
+        self.next_component = 0;
+        self.total = Some(0);
+    }
+
+    fn exceeds(&self, rank: usize) -> bool {
+        self.total.is_none_or(|total| total > rank)
+    }
 }
 
 /// Input restrictions and paid observations for a checked basis transfer.
@@ -172,9 +325,11 @@ pub struct Database<'k, K: Kernel> {
     blocks: Vec<Block>,
     cache: Option<RoleSelection>,
     compiled: OnceCell<Vec<RoleBound>>,
+    general_plan: OnceCell<SelectionPlan>,
+    well_matched_plan: OnceCell<SelectionPlan>,
     /// Time spent preparing labelled blocks, in microseconds.
     pub preparation_us: u128,
-    /// Guard evaluations not eliminated by witness dominance.
+    /// Guards actually evaluated during dimension selection.
     pub checks: usize,
     /// Role/mode selections served from the retained cache.
     pub cache_hits: usize,
@@ -192,6 +347,8 @@ impl<'k, K: Kernel> Database<'k, K> {
             blocks: vec![],
             cache: None,
             compiled: OnceCell::new(),
+            general_plan: OnceCell::new(),
+            well_matched_plan: OnceCell::new(),
             preparation_us: 0,
             checks: 0,
             cache_hits: 0,
@@ -391,10 +548,17 @@ impl<'k, K: Kernel> Database<'k, K> {
         self.source_certificates += 1;
         self.cache = None;
         self.compiled.take();
+        self.general_plan.take();
+        self.well_matched_plan.take();
         Ok(())
     }
 
-    fn best(&mut self, theta: &[Role], domain: TermDomain) -> &[Option<SelectedDimension>] {
+    fn selection(
+        &mut self,
+        theta: &[Role],
+        domain: TermDomain,
+        rank_limit: Option<usize>,
+    ) -> &RoleSelection {
         assert_eq!(theta.len(), self.a);
 
         let cached = self
@@ -402,35 +566,35 @@ impl<'k, K: Kernel> Database<'k, K> {
             .as_ref()
             .is_some_and(|selection| selection.roles == theta && selection.domain == domain);
 
+        let plan = match domain {
+            TermDomain::General => self
+                .general_plan
+                .get_or_init(|| SelectionPlan::new(&self.blocks, domain)),
+            TermDomain::WellMatched => self
+                .well_matched_plan
+                .get_or_init(|| SelectionPlan::new(&self.blocks, domain)),
+        };
+        let selection = self.cache.get_or_insert_with(|| RoleSelection {
+            roles: vec![Role::Internal; self.a],
+            domain,
+            dimensions: vec![None; 2 * (self.a + 1)],
+            evaluated: Vec::new(),
+            next_component: 0,
+            total: Some(0),
+        });
+
         if cached {
             self.cache_hits += 1;
         } else {
-            let dimensions = select_dimensions(
-                2 * (self.a + 1),
-                theta,
-                self.blocks.iter().map(|block| GuardedDimension {
-                    sort: block.sort,
-                    minimum: block.matrix.shape().0,
-                    guard: match domain {
-                        TermDomain::General => &block.g,
-                        TermDomain::WellMatched => &block.w,
-                    },
-                }),
-                || self.checks += 1,
-            );
-
-            self.cache = Some(RoleSelection {
-                roles: theta.to_vec(),
-                domain,
-                dimensions,
-            });
+            selection.reset(theta, domain, plan.conditions);
         }
 
-        &self
-            .cache
-            .as_ref()
-            .expect("a matching selection was retained or computed above")
-            .dimensions
+        plan.advance(&self.blocks, selection, &mut self.checks, rank_limit);
+        selection
+    }
+
+    fn best(&mut self, theta: &[Role], domain: TermDomain) -> &[Option<SelectedDimension>] {
+        &self.selection(theta, domain, None).dimensions
     }
 
     /// Compute the strongest applicable witnessed dimension for each sort.
@@ -450,12 +614,7 @@ impl<'k, K: Kernel> Database<'k, K> {
     /// # Panics
     /// The role vector must match the database alphabet size.
     pub fn excludes(&mut self, theta: &[Role], d: usize, domain: TermDomain) -> bool {
-        !within_rank(
-            self.best(theta, domain)
-                .iter()
-                .map(|selection| selection.map_or(0, |entry| entry.minimum)),
-            d,
-        )
+        self.selection(theta, domain, Some(d)).exceeds(d)
     }
 
     /// Compile solver-independent bounds for the general constructor signature.
@@ -647,13 +806,12 @@ impl<'k, K: Kernel> Database<'k, K> {
                 (b.xs.iter().map(Vec::len).sum::<usize>()
                     + b.cs.iter().map(|(u, v)| u.len() + v.len()).sum::<usize>())
                     * std::mem::size_of::<usize>()
-                    + (b.g
+                    + b.g
                         .rows
                         .iter()
                         .chain(&b.w.rows)
-                        .map(Vec::len)
-                        .sum::<usize>())
-                        * std::mem::size_of::<i128>()
+                        .map(RoleRow::payload_bytes)
+                        .sum::<usize>()
                     + b.matrix.shape().0 * std::mem::size_of::<u64>()
             })
             .sum()

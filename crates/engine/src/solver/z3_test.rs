@@ -1,12 +1,12 @@
 use super::*;
-use inference::{RoleBound, RoleGuard};
+use inference::{RoleBound, RoleGuard, RoleRow};
 use std::collections::BTreeSet;
 
 #[test]
 fn native_models_and_unsat_agree_with_exhaustive_role_search() {
-    let guard = |call, rows, disabled| RoleGuard {
+    let guard = |call, rows: Vec<Vec<i128>>, disabled| RoleGuard {
         call,
-        rows,
+        rows: rows.into_iter().map(RoleRow::new).collect(),
         disabled,
     };
 
@@ -132,7 +132,7 @@ fn native_solver_preserves_independent_roles_above_symbol_64() -> Result<(), Sol
         minimum: 2,
         guard: RoleGuard {
             call: None,
-            rows: vec![row],
+            rows: vec![RoleRow::new(row)],
             disabled: false,
         },
     });

@@ -37,7 +37,9 @@ pub use result::LearningResult;
 pub use session::run::SlotSummary;
 pub use solver::Metrics as SolverMetrics;
 
-pub use inference::{RoleBound, RoleGuard, RoleProblem, RoleSolver, SolveOutcome, SolverError};
+pub use inference::{
+    RoleBound, RoleGuard, RoleProblem, RoleRow, RoleSolver, SolveOutcome, SolverError,
+};
 pub use search::{
     CounterexampleSearch, DirectedSearch, EnumeratingExplorer, Error as SearchError,
     ExplorationCorpus, ExplorationEvent, ExplorationFeedback, ExplorationSession, ExplorationStart,

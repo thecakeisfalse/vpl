@@ -22,7 +22,9 @@ pub use local_policy::{
     BracketAnchor, DefaultLocalSearch, LocalGraph, LocalProbe, LocalSearchPolicy,
 };
 pub use role_candidates::BracketHint;
-pub use roles::{RoleBound, RoleGuard, RoleProblem, RoleSolver, SolveOutcome, SolverError};
+pub use roles::{
+    RoleBound, RoleGuard, RoleProblem, RoleRow, RoleSolver, SolveOutcome, SolverError,
+};
 
 pub use basis::{Basis, TermDomain};
 pub use linear_tree_learner::{LinearTreeFactory, LinearTreeLearner};

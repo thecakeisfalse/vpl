@@ -89,17 +89,11 @@ impl RoleSolver for Z3Solver {
 
             for row in &bound.guard.rows {
                 let terms = row
-                    .iter()
-                    .zip(&deltas)
-                    .filter(|(c, _)| **c != 0)
-                    .map(|(coefficient, delta)| {
-                        let coefficient =
-                            Int::from_str(&coefficient.to_string()).map_err(|()| {
-                                SolverError::InvalidCoefficient {
-                                    value: *coefficient,
-                                }
-                            })?;
-                        Ok(coefficient * delta)
+                    .terms()
+                    .map(|(symbol, coefficient)| {
+                        let coefficient = Int::from_str(&coefficient.to_string())
+                            .map_err(|()| SolverError::InvalidCoefficient { value: coefficient })?;
+                        Ok(coefficient * &deltas[symbol])
                     })
                     .collect::<Result<Vec<_>, SolverError>>()?;
 
