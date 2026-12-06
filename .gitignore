@@ -18,6 +18,9 @@
 !COPYING
 !COPYING.*
 
+# Coursework resources: images, fonts, bibliography styles and syntax themes.
+!/report/assets/**
+
 # Local environment and generated trees stay ignored, including allowed suffixes.
 /devenv*
 target/
