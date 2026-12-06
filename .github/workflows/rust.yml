@@ -1,0 +1,66 @@
+name: Rust
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Rust checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CARGO_TERM_COLOR: always
+      RUSTDOCFLAGS: -D warnings
+      Z3_SYS_Z3_VERSION: "5.1.0"
+      READ_ONLY_GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy --component rustfmt
+          rustup default stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: z3-${{ env.Z3_SYS_Z3_VERSION }}
+          save-if: ${{ github.event_name == 'push' }}
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Check engine without Z3
+        run: |
+          cargo tree -p vpl-engine --no-default-features --locked --edges normal,build --prefix none > "$RUNNER_TEMP/engine-dependencies.txt"
+          if grep -Eq '^z3(-sys)? v' "$RUNNER_TEMP/engine-dependencies.txt"; then
+            echo "Solver-independent engine depends on Z3"
+            exit 1
+          fi
+          cargo clippy -p vpl-engine --no-default-features --all-targets --locked -- -D warnings
+          cargo test -p vpl-engine --no-default-features --locked
+
+      - name: Run Clippy
+        run: cargo clippy --workspace --all-targets --all-features --locked --features z3/gh-release -- -D warnings
+
+      - name: Run tests and regression
+        run: cargo test --workspace --all-features --locked --features z3/gh-release
+
+      - name: Check documentation
+        run: cargo doc --workspace --no-deps --all-features --locked --features z3/gh-release
+
+      - name: Build and run release example
+        run: |
+          cargo build --release --workspace --all-features --locked --features z3/gh-release
+          RUST_LOG=off ./target/release/vpl

@@ -1,0 +1,343 @@
+//! Typed run failures and normal termination signals, independent of their text.
+
+use inference::Limit as InferenceLimit;
+use std::sync::Arc;
+use std::{
+    fmt::{Formatter, Result as FmtResult},
+    result::Result,
+};
+
+/// A run operation preserving global stop and failure classification.
+pub(crate) type RunResult<T> = Result<T, RunError>;
+
+/// A cloneable cause that dereferences to the original concrete error.
+/// It deliberately leaves the Error implementation to that original error.
+#[derive(Debug)]
+pub struct SharedError<E: ?Sized>(Arc<E>);
+
+impl<E: ?Sized> Clone for SharedError<E> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+
+impl<E> From<E> for SharedError<E> {
+    fn from(error: E) -> Self {
+        Self(Arc::new(error))
+    }
+}
+
+impl<E: ?Sized> From<Arc<E>> for SharedError<E> {
+    fn from(error: Arc<E>) -> Self {
+        Self(error)
+    }
+}
+
+impl<E: ?Sized> std::ops::Deref for SharedError<E> {
+    type Target = E;
+
+    fn deref(&self) -> &E {
+        &self.0
+    }
+}
+
+impl<E: ?Sized> AsRef<E> for SharedError<E> {
+    fn as_ref(&self) -> &E {
+        &self.0
+    }
+}
+
+impl<E: std::fmt::Display + ?Sized> std::fmt::Display for SharedError<E> {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> FmtResult {
+        self.0.fmt(formatter)
+    }
+}
+
+/// A normal bounded stop or a completed learning phase.
+#[derive(Clone, Debug, thiserror::Error)]
+pub enum StopReason {
+    /// A mathematical or representation bound, owned by inference.
+    #[error("{0}")]
+    Inference(#[from] InferenceLimit),
+    /// Cold proposal source exhausted its bounded search without a positive.
+    #[error("bootstrap_exhausted")]
+    BootstrapExhausted,
+    /// Branches stopped.
+    #[error("branches_stopped")]
+    BranchesStopped,
+    /// Ceiling limit.
+    #[error("ceiling_limit")]
+    CeilingLimit,
+    /// Coverage slice.
+    #[error("coverage_slice")]
+    CoverageSlice,
+    /// Deadline.
+    #[error("deadline")]
+    Deadline,
+    /// Kernel unavailable.
+    #[error("kernel_unavailable")]
+    KernelUnavailable,
+    /// Mq limit.
+    #[error("mq_limit")]
+    MqLimit,
+    /// No positive within budget.
+    #[error("no_positive_within_budget")]
+    NoPositiveWithinBudget,
+    /// Poll limit.
+    #[error("poll_limit")]
+    PollLimit,
+    /// Rank clause.
+    #[error("rank_clause")]
+    RankClause,
+    /// Recovery audited.
+    #[error("recovery_audited")]
+    RecoveryAudited,
+    /// Seed word limit.
+    #[error("seed_word_limit")]
+    SeedWordLimit,
+    /// Structural slice.
+    #[error("structural_slice")]
+    StructuralSlice,
+    /// Symbol limit.
+    #[error("symbol_limit")]
+    SymbolLimit,
+    /// Worker resources.
+    #[error("worker_resources")]
+    WorkerResources,
+}
+
+/// An internal failure or a typed stop propagated through a fallible operation.
+#[derive(Clone, Debug, thiserror::Error)]
+pub enum RunError {
+    /// The selected cold-search policy failed; paid observations are preserved.
+    #[error("bootstrap search failed: {source}")]
+    Bootstrap {
+        /// The original failure reported by the selected search policy.
+        #[source]
+        source: Arc<dyn std::error::Error + Send + Sync>,
+    },
+    /// A bounded operation stopped normally.
+    #[error("{0}")]
+    Stopped(#[from] StopReason),
+    /// An implementation invariant was violated.
+    #[error("invariant violated: {operation}")]
+    Invariant {
+        /// The operation whose invariant was violated.
+        operation: &'static str,
+    },
+    /// A mathematical implementation failed.
+    #[error("{0}")]
+    Kernel(#[from] kernel::Error),
+    /// A candidate violated the mathematical model contract.
+    #[error("{0}")]
+    Model(#[from] model::Error),
+    /// Mathematical inference failed independently of run scheduling.
+    #[error("{0}")]
+    Inference(#[source] inference::Error),
+    /// A word proposal or callback-based discovery failed.
+    #[error("{0}")]
+    Search(#[source] search::Error),
+    /// The role-solver adapter failed.
+    #[error("{0}")]
+    Solver(#[source] SharedError<crate::SolverError>),
+    /// The acquisition proposal state failed.
+    #[error("{0}")]
+    Acquisition(#[source] SharedError<dyn std::error::Error + Send + Sync>),
+    /// Monotonic and civil clocks diverged beyond the allowed tolerance.
+    #[error("clock drift: monotonic={monotonic:?}, civil={civil:?}")]
+    ClockDrift {
+        /// Elapsed monotonic time.
+        monotonic: std::time::Duration,
+        /// Elapsed civil-clock time.
+        civil: std::time::Duration,
+    },
+    /// Reading the civil clock failed.
+    #[error("clock guard failed")]
+    ClockGuard {
+        /// The original failure.
+        #[source]
+        source: SharedError<std::time::SystemTimeError>,
+    },
+    /// Seed rejected.
+    #[error("seed_rejected")]
+    SeedRejected,
+    /// Seed symbol out of alphabet.
+    #[error("seed_symbol_out_of_alphabet")]
+    SeedSymbolOutOfAlphabet,
+    /// Solver invalid candidate.
+    #[error("solver_invalid_candidate")]
+    SolverInvalidCandidate,
+}
+
+impl From<InferenceLimit> for RunError {
+    fn from(reason: InferenceLimit) -> Self {
+        Self::Stopped(reason.into())
+    }
+}
+
+impl From<inference::Error> for RunError {
+    fn from(error: inference::Error) -> Self {
+        use std::error::Error as _;
+
+        if let Some(source) = error.source() {
+            if let Some(original) = Self::caller_failure(source) {
+                return original;
+            }
+            if let Some(original) = source.downcast_ref::<kernel::Error>() {
+                return Self::Kernel(original.clone());
+            }
+        }
+        if let Some(reason) = error.limit() {
+            return reason.clone().into();
+        }
+
+        Self::Inference(error)
+    }
+}
+
+impl From<crate::SolverError> for RunError {
+    fn from(error: crate::SolverError) -> Self {
+        Self::Solver(error.into())
+    }
+}
+
+impl From<RunError> for inference::Error {
+    fn from(error: RunError) -> Self {
+        Self::callback(error)
+    }
+}
+
+impl From<search::Error> for RunError {
+    fn from(error: search::Error) -> Self {
+        use std::error::Error as _;
+
+        if let Some(original) = error.source().and_then(Self::caller_failure) {
+            return original;
+        }
+
+        Self::Search(error)
+    }
+}
+
+impl From<RunError> for search::Error {
+    fn from(error: RunError) -> Self {
+        Self::callback(error)
+    }
+}
+
+impl From<std::time::SystemTimeError> for RunError {
+    fn from(error: std::time::SystemTimeError) -> Self {
+        Self::ClockGuard {
+            source: error.into(),
+        }
+    }
+}
+
+impl RunError {
+    fn caller_failure(source: &(dyn std::error::Error + 'static)) -> Option<Self> {
+        if let Some(original) = source.downcast_ref::<Self>() {
+            return Some(original.clone());
+        }
+        source
+            .downcast_ref::<model::Error>()
+            .cloned()
+            .map(Self::Model)
+    }
+
+    pub(crate) fn is_clock_failure(&self) -> bool {
+        matches!(self, Self::ClockGuard { .. } | Self::ClockDrift { .. })
+    }
+
+    pub(crate) fn is_global_stop(&self) -> bool {
+        matches!(
+            self,
+            Self::Stopped(
+                StopReason::MqLimit
+                    | StopReason::SymbolLimit
+                    | StopReason::PollLimit
+                    | StopReason::Deadline
+                    | StopReason::Inference(InferenceLimit::ArenaLimit)
+            )
+        )
+    }
+
+    pub(crate) fn is_worker_stop(&self) -> bool {
+        matches!(
+            self,
+            Self::Stopped(StopReason::Inference(
+                InferenceLimit::WordLimit
+                    | InferenceLimit::HeightLimit
+                    | InferenceLimit::RankLimit
+                    | InferenceLimit::SlpLevelLimit
+                    | InferenceLimit::SlpSizeOverflow
+                    | InferenceLimit::ConditionalIneligible
+                    | InferenceLimit::KernelLimit {
+                        source: kernel::Error::DimensionLimit { .. }
+                    }
+            ))
+        )
+    }
+
+    pub(crate) fn is_invariant(&self) -> bool {
+        match self {
+            Self::Model(_) | Self::Invariant { .. } | Self::Acquisition(_) => true,
+            Self::Kernel(source) => !matches!(source, kernel::Error::SingularMatrix),
+            Self::Inference(source) => source.is_invariant(),
+            _ => false,
+        }
+    }
+}
+
+/// The observed outcome of a run: normal stop versus failure.
+#[derive(Clone, Debug, thiserror::Error)]
+pub enum Termination {
+    /// Work ended normally, possibly because a budget was exhausted.
+    #[error("{0}")]
+    Stopped(#[source] StopReason),
+    /// Work ended because an operation failed.
+    #[error("{0}")]
+    Failed(#[source] RunError),
+}
+
+impl From<InferenceLimit> for Termination {
+    fn from(reason: InferenceLimit) -> Self {
+        Self::Stopped(reason.into())
+    }
+}
+
+impl From<inference::Error> for Termination {
+    fn from(error: inference::Error) -> Self {
+        Self::from(RunError::from(error))
+    }
+}
+
+impl From<RunError> for Termination {
+    fn from(error: RunError) -> Self {
+        match error {
+            RunError::Stopped(reason) => Self::Stopped(reason),
+            failure => Self::Failed(failure),
+        }
+    }
+}
+
+impl From<StopReason> for Termination {
+    fn from(reason: StopReason) -> Self {
+        Self::Stopped(reason)
+    }
+}
+
+impl serde::Serialize for RunError {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+impl serde::Serialize for Termination {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+#[cfg(test)]
+#[path = "run_error_test.rs"]
+mod tests;

@@ -1,0 +1,22 @@
+[package]
+name = "vpl-inference"
+description = "Typed observation bases, model fitting and certified visibility constraints"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+name = "inference"
+
+[lints]
+workspace = true
+
+[dependencies]
+gf2.workspace = true
+kernel = { package = "vpl-kernel", path = "../kernel" }
+model = { package = "vpl-model", path = "../model" }
+thiserror = "2"
+serde = { version = "1.0", features = ["derive"] }
+
+[dev-dependencies]
+tracing.workspace = true

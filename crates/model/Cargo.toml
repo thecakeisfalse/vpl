@@ -1,0 +1,21 @@
+[package]
+name = "vpl-model"
+description = "Checked VPL models, prediction and presentation"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+name = "model"
+
+[lints]
+workspace = true
+
+[dependencies]
+gf2.workspace = true
+kernel = { package = "vpl-kernel", path = "../kernel" }
+serde = { version = "1.0", features = ["derive"] }
+thiserror = "2"
+
+[dev-dependencies]
+serde_json = "1.0"

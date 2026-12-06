@@ -1,0 +1,93 @@
+//! Public checks of the kernel operations used by the learner.
+
+use kernel::count_constraints::{CountConstraints, Cursor};
+use kernel::{Alphabet, Error};
+use kernel::{Role, RoleStep};
+
+#[test]
+fn alphabet_supports_atomic_enums_and_reports_invalid_inputs() {
+    #[derive(Debug, Eq, PartialEq)]
+    enum Token {
+        Open,
+        Close,
+        Atom,
+    }
+
+    let alphabet = Alphabet::new([Token::Open, Token::Close, Token::Atom]).unwrap();
+    let word = alphabet
+        .encode(&[Token::Open, Token::Atom, Token::Close])
+        .unwrap();
+
+    assert_eq!(word.as_indices(), &[0, 2, 1]);
+    assert_eq!(
+        alphabet.decode(&word).unwrap(),
+        vec![&Token::Open, &Token::Atom, &Token::Close]
+    );
+    assert_eq!(
+        alphabet.word([0, 3]),
+        Err(Error::UnknownSymbol { position: 1 })
+    );
+    assert_eq!(
+        Alphabet::new(['a', 'b', 'a']),
+        Err(Error::DuplicateSymbol {
+            first: 0,
+            second: 2
+        })
+    );
+
+    let small = Alphabet::new(['a']).unwrap();
+
+    assert_eq!(
+        small.encode(&['b']),
+        Err(Error::UnknownSymbol { position: 0 })
+    );
+    assert_eq!(
+        small.decode(&word),
+        Err(Error::AlphabetMismatch {
+            expected: 1,
+            actual: 3
+        })
+    );
+}
+
+#[test]
+fn empty_alphabet_and_fractional_pivots() {
+    let mut empty = CountConstraints::new(0);
+
+    assert!(!empty.add(&[]).unwrap());
+
+    let mut cursor = Cursor::new(&empty);
+
+    assert_eq!(cursor.step(&empty).unwrap(), RoleStep::Candidate(vec![]));
+    assert_eq!(cursor.step(&empty).unwrap(), RoleStep::Exhausted);
+
+    let mut kernel = CountConstraints::new(2);
+
+    kernel.add(&[0, 0, 1]).unwrap();
+
+    let mut cursor = Cursor::new(&kernel);
+
+    assert_eq!(
+        cursor.step(&kernel).unwrap(),
+        RoleStep::Candidate(vec![Role::Internal, Role::Internal])
+    );
+    assert_eq!(cursor.step(&kernel).unwrap(), RoleStep::Pending);
+    assert_eq!(cursor.step(&kernel).unwrap(), RoleStep::Pending);
+    assert_eq!(cursor.step(&kernel).unwrap(), RoleStep::Exhausted);
+}
+
+#[test]
+fn role_numeric_contract_is_explicit_and_rejects_unknown_codes() {
+    for (role, code, delta) in [
+        (Role::Internal, 0, 0),
+        (Role::Call, 1, 1),
+        (Role::Return, 2, -1),
+    ] {
+        assert_eq!(u64::from(role.code()), code);
+        assert_eq!(Role::from_code(code), Some(role));
+        assert_eq!(role.delta(), delta);
+    }
+
+    assert_eq!(Role::from_code(3), None);
+    assert_eq!(Role::from_code(u64::MAX), None);
+}
