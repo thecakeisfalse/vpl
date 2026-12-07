@@ -34,6 +34,7 @@ target/
 /docs/
 
 !/.github/workflows/rust.yml
+!/.github/workflows/report.yml
 
 # Frozen language regression fixtures and source license.
 !/tests/languages/fixtures/*.json
