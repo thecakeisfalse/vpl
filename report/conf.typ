@@ -302,10 +302,10 @@
     }
 
     if style.kind == table {
-      show figure.where(kind: table): it => {
+      show figure.where(kind: table): it => block(width: 100%, {
         align(left, par(first-line-indent: 0pt)[#it.caption])
-        it.body
-      }
+        align(center, it.body)
+      })
       body
     } else {
       body
